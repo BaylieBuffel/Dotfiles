@@ -647,7 +647,7 @@ ShellRoot {
     }
 
     // ---- Game Mode style menu (DeckMenu.qml) ----
-    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." button and the bumpers
+    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." and Steam buttons and the bumpers
     signal deckTab(int by)
     Process {
         id: deckButtons
@@ -656,6 +656,7 @@ ShellRoot {
         stdout: SplitParser {
             onRead: line => {
                 if (line === "quick") root.toggleDeck()
+                else if (line === "steam") root.togglePopup("menu", root.focusedScreen())
                 else if (line === "l1") root.deckTab(-1)
                 else if (line === "r1") root.deckTab(1)
             }
