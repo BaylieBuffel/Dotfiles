@@ -1,20 +1,21 @@
--- Minimal Hyprland config for a desktop PC (CachyOS)
+-- Minimal Hyprland config for a desktop PC and a Steam Deck (CachyOS)
 -- Docs: https://wiki.hypr.land/configuring/
 --
 -- Each section lives in its own file next to this one:
+--   modules.lua    the device and modules picked in install.sh (shared by the others)
 --   programs.lua   terminal / launcher names (shared by the others)
---   monitors.lua   displays
 --   env.lua        environment variables
 --   autostart.lua  programs started with Hyprland
 --   looks.lua      gaps, borders, rounding, animations
 --   input.lua      keyboard, mouse, touchpad, gestures
+--   device-*.lua   displays and everything else that differs per device (only one is loaded)
 --   keys.lua       keybinds
 --   rules.lua      window rules
 
-require("monitors")
 require("env")
 require("autostart")
 require("looks")
 require("input")
+require("device-" .. require("modules").device)
 require("keys")
 require("rules")

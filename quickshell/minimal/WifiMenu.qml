@@ -73,9 +73,9 @@ PanelWindow {
     }
 
     HyprlandFocusGrab {
-        // Off while typing a password, so a tap on an on-screen keyboard doesn't count as an outside click
+        // Off while typing a password: a tap on Steam's on-screen keyboard counts as an outside click
         active: popup.visible && popup.asking === ""
-        windows: [popup, popup.bar]
+        windows: [popup, popup.bar, popup.bar.keyboard]
         onCleared: popup.closeRequested()
     }
 

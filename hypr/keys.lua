@@ -1,4 +1,5 @@
 ---- KEYBINDS ----
+local modules = require("modules")
 local programs = require("programs")
 local terminal = programs.terminal
 local menu = programs.menu
@@ -47,6 +48,9 @@ bind(mod .. " + SHIFT + Q", "Kill window", hl.dsp.window.kill())
 bind(mod .. " + R", "Open launcher", hl.dsp.exec_cmd(menu))
 bind(mod .. " + V", "Toggle floating", hl.dsp.window.float({ action = "toggle" }))
 bind(mod .. " + J", "Toggle split", hl.dsp.layout("togglesplit"))
+if modules.device == "deck" then
+	bind(mod .. " + SHIFT + M", "Switch to Plasma", hl.dsp.exec_cmd(home .. "/.local/bin/switch-to-plasma"))
+end
 bind(mod .. " + SHIFT + R", "Restart bar", hl.dsp.exec_cmd("pkill -x qs; qs -c minimal"))
 bind(mod .. " + Space", "Start menu", hl.dsp.exec_cmd("qs -c minimal ipc call menu toggle"))
 bind(mod .. " + SHIFT + V", "Clipboard history", hl.dsp.exec_cmd("qs -c minimal ipc call clipboard toggle"))
@@ -57,6 +61,12 @@ bind(mod .. " + C", "Open Claude", hl.dsp.exec_cmd(claude_desktop))
 bind(mod .. " + E", "Open file manager", hl.dsp.exec_cmd(files))
 bind(mod .. " + F", "Toggle fullscreen", hl.dsp.window.fullscreen({ action = "toggle" }))
 bind(mod .. " + A", "Quick access menu", hl.dsp.exec_cmd("qs -c minimal ipc call quick toggle"))
+if modules.has("deck-menu") then
+	bind(mod .. " + SHIFT + A", "Game Mode style menu", hl.dsp.exec_cmd("qs -c minimal ipc call deck toggle"))
+end
+if modules.has("keyboard") then
+	bind(mod .. " + K", "On-screen keyboard", hl.dsp.exec_cmd("qs -c minimal ipc call keyboard toggle"))
+end
 bind(mod .. " + N", "Notifications", hl.dsp.exec_cmd("qs -c minimal ipc call notifications toggle"))
 bind(mod .. " + SHIFT + N", "Do not disturb", hl.dsp.exec_cmd("qs -c minimal ipc call notifications dnd"))
 
@@ -82,7 +92,7 @@ bind(mod .. " + mouse_up", "Previous workspace", hl.dsp.focus({ workspace = "e-1
 bind(mod .. " + mouse:272", "Drag window", hl.dsp.window.drag(), { mouse = true })
 bind(mod .. " + mouse:273", "Resize window", hl.dsp.window.resize(), { mouse = true })
 
--- Volume / brightness (laptops only) / media
+-- Volume / brightness / media
 local rep = { locked = true, repeating = true }
 bind("XF86AudioRaiseVolume", "Volume up", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), rep)
 bind("XF86AudioLowerVolume", "Volume down", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), rep)
@@ -92,6 +102,12 @@ bind("XF86MonBrightnessDown", "Brightness down", hl.dsp.exec_cmd("brightnessctl 
 bind("XF86AudioPlay", "Play / pause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
 bind("XF86AudioNext", "Next track", hl.dsp.exec_cmd("playerctl next"), { locked = true })
 bind("XF86AudioPrev", "Previous track", hl.dsp.exec_cmd("playerctl previous"), { locked = true })
+
+-- Power button (Deck): CachyOS deckify sets logind's HandlePowerKey=ignore (Steam handles it in
+-- Game Mode), so on this desktop nothing suspends unless Hyprland does it.
+if modules.device == "deck" then
+	bind("XF86PowerOff", "Sleep (power button)", hl.dsp.exec_cmd("systemctl suspend"), { locked = true })
+end
 
 -- Binds added in the keybinds menu. pcall: one bad entry must not take the rest down.
 for _, c in ipairs(custom) do

@@ -4,31 +4,27 @@
 local state = os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local/state")
 local ok, wall = pcall(dofile, state .. "/wallcolors/hypr.lua")
 if not ok or type(wall) ~= "table" then
-  wall = { active = "rgba(89b4faee)", inactive = "rgba(31324488)" }
+	wall = { active = "rgba(89b4faee)", inactive = "rgba(31324488)" }
 end
 
 hl.config({
-  general = {
-    gaps_in = 4,
-    gaps_out = 8,
-    border_size = 2,
-    col = {
-      active_border = wall.active,
-      inactive_border = wall.inactive,
-    },
-    layout = "dwindle",
-  },
-  decoration = {
-    rounding = 0,
-    shadow = { enabled = true, range = 12, render_power = 3 },
-    blur = { enabled = true, size = 6, passes = 2 },
-  },
-  animations = { enabled = true },
-  dwindle = { preserve_split = true },
-  misc = {
-    force_default_wallpaper = 0,
-    disable_hyprland_logo = true,
-  },
+	general = {
+		gaps_in = 4,
+		gaps_out = 8,
+		border_size = 2,
+		col = {
+			active_border = wall.active,
+			inactive_border = wall.inactive,
+		},
+		layout = "dwindle",
+	},
+	decoration = { rounding = 0 }, -- shadow and blur: device-*.lua
+	animations = { enabled = true },
+	dwindle = { preserve_split = true },
+	misc = {
+		force_default_wallpaper = 0,
+		disable_hyprland_logo = true,
+	},
 })
 
 hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })

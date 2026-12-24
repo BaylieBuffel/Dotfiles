@@ -1,4 +1,4 @@
-// Screenshot chooser (SUPER+SHIFT+S): pick a mode or a delay with the mouse.
+// Screenshot chooser, for the mouse or when there is no Print key (the Deck itself).
 // Opened with SUPER+SHIFT+S or `qs -c minimal ipc call screenshot toggle`.
 // scripts/screenshot takes the picture, saves and copies it, and sends the notification.
 //   R / W / S   region, window, whole screen        D   3 second delay
@@ -31,7 +31,7 @@ PanelWindow {
 
     HyprlandFocusGrab {
         active: popup.visible
-        windows: [popup, popup.bar]
+        windows: [popup, popup.bar, popup.bar.keyboard]
         onCleared: popup.closeRequested()
     }
 

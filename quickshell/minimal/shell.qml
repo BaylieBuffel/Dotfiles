@@ -18,6 +18,18 @@ import Quickshell.Widgets
 ShellRoot {
     id: root
 
+    // What was picked in install.sh ({ device, modules }), from the file it writes. Hardware
+    // helpers and bar buttons of modules that aren't installed stay off.
+    FileView {
+        id: setupFile
+        path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/dotfiles/modules.json"
+        blockLoading: true
+    }
+    readonly property var modules: {
+        try { return JSON.parse(setupFile.text()).modules } catch (e) { return [] }
+    }
+    function has(module) { return modules.includes(module) }
+
     // Colours come from the wallpaper: `wallcolors` (Dotfiles/scripts) writes them to
     // ~/.local/state/wallcolors/colors.json, which is watched below. Catppuccin is the fallback.
     property var palette: ({})
@@ -120,7 +132,7 @@ ShellRoot {
     }
 
     // Which popup is open ("menu", "clipboard", "wallpaper", "tray", "bluetooth", "audio", "media", "keybinds",
-    // "notifications", "screenshot", "quick", "wifi", "spotify", "lcd" or "") and on which screen.
+    // "notifications", "screenshot", "quick", "deck", "wifi", "spotify", "lcd" or "") and on which screen.
     // Only one popup is open at a time.
     property string popup: ""
     property string popupScreen: ""
@@ -185,6 +197,64 @@ ShellRoot {
     }
     Timer { id: btAgentRestart; interval: 5000; onTriggered: btAgent.running = true }
 
+    // ---- Steam radial menu ----
+    // Steam doesn't draw its desktop layout's radial menu, so steamradial (Dotfiles/scripts)
+    // reports it and RadialMenu.qml draws it. Null while closed.
+    property var radialMenu: null
+    property string radialScreen: ""
+    property int radialItem: -1
+    property real radialX: 0
+    property real radialY: 0
+    Process {
+        id: steamRadial
+        running: root.has("steam-input")
+        // without the on-screen keyboard module, Steam keeps its own keyboard
+        command: [root.home + "/.local/bin/steamradial"].concat(root.has("keyboard") ? [] : ["--no-keyboard"])
+        stdout: SplitParser {
+            onRead: line => {
+                let m
+                try { m = JSON.parse(line) } catch (e) { return }
+                if (m.keyboard) { root.toggleKeyboard(root.focusedScreen()); return }
+                if (!m.active) { root.radialMenu = null; return }
+                root.radialItem = m.item; root.radialX = m.x; root.radialY = m.y
+                if (m.menu) { root.radialScreen = root.focusedScreen(); root.radialMenu = m.menu }
+            }
+        }
+        stderr: SplitParser { onRead: line => console.log(line) }
+        onExited: { root.radialMenu = null; steamRadialRestart.start() }
+    }
+    Timer { id: steamRadialRestart; interval: 5000; onTriggered: steamRadial.running = true }
+
+    // ---- On-screen keyboard ----
+    // OnScreenKeyboard.qml draws it, vkeys (Dotfiles/scripts) types. Not one of the popups: it
+    // stays open next to them, so they can be typed in. Screen it is on, "" while closed.
+    property string keyboardScreen: ""
+    readonly property int keyboardHeight: 310
+    function toggleKeyboard(screenName) { keyboardScreen = keyboardScreen || !has("keyboard") ? "" : screenName }
+    function sendKey(key, down) { if (vkeys.running) vkeys.write((down ? "1 " : "0 ") + key + "\n") }
+    function releaseKeys() { if (vkeys.running) vkeys.write("reset\n") }
+    // Height a popup can have between the bar and the keyboard
+    function popupRoom(screen) {
+        return (screen?.height ?? 660) - 60 - (screen && keyboardScreen === screen.name ? keyboardHeight - 20 : 0)
+    }
+    Process {
+        id: vkeys
+        running: root.has("keyboard")
+        stdinEnabled: true
+        command: [root.home + "/.local/bin/vkeys"]
+        stderr: SplitParser { onRead: line => console.warn("vkeys:", line) }
+        onExited: vkeysRestart.start()
+    }
+    Timer { id: vkeysRestart; interval: 5000; onTriggered: vkeys.running = true }
+
+    // `qs -c minimal ipc call keyboard toggle` (SUPER+K; Steam+X comes in through steamradial)
+    IpcHandler {
+        target: "keyboard"
+        function toggle(): void { root.toggleKeyboard(root.focusedScreen()) }
+        function open(): void { if (root.has("keyboard")) root.keyboardScreen = root.focusedScreen() }
+        function close(): void { root.keyboardScreen = "" }
+    }
+
     // `qs -c minimal ipc call bluetooth toggle`  (opens under the icon on the focused screen), `... power`
     IpcHandler {
         target: "bluetooth"
@@ -246,18 +316,27 @@ ShellRoot {
         function previousTrack(): void { root.activePlayer?.previous() }
     }
 
-    // Runs spotifyctl (play … / resume), pausing other players so they don't play over it
-    function playSpotify(args) {
-        pinnedPlayer = null
-        for (const p of Mpris.players.values)
+    readonly property string spotifyctl: home + "/.local/bin/spotifyctl"
+    // Runs spotifyctl (play … / resume / transfer). If the music plays here (not `remote`, on another
+    // device), other players are paused so they don't play over it
+    function playSpotify(args, remote = false) {
+        if (!remote) pinnedPlayer = null
+        for (const p of remote ? [] : Mpris.players.values)
             if (p.isPlaying && p.canPause && !p.dbusName.includes("spotify")) p.pause()
-        Quickshell.execDetached(["spotifyctl"].concat(args))
+        Quickshell.execDetached([root.spotifyctl].concat(args))
+    }
+
+    // Playback on any of the account's devices
+    property bool deckMusicShown: false   // set by DeckMenu
+    readonly property SpotifyRemote spotify: SpotifyRemote {
+        theme: root
+        active: root.has("spotify") && (root.popup === "spotify" || root.deckMusicShown)
     }
 
     // `qs -c minimal ipc call spotify toggle | resume`
     IpcHandler {
         target: "spotify"
-        function toggle(): void { root.togglePopup("spotify", root.focusedScreen()) }
+        function toggle(): void { if (root.has("spotify")) root.togglePopup("spotify", root.focusedScreen()) }
         function close(): void { root.closePopup() }
         function resume(): void { root.playSpotify(["resume"]) }
     }
@@ -415,7 +494,7 @@ ShellRoot {
     property int monitorBrightness: -1
     property int monitorWanted: -1
     Process {
-        running: true
+        running: root.has("monitor-brightness")
         command: [root.home + "/.local/bin/monbright", "get"]
         stdout: StdioCollector { onStreamFinished: { const v = parseInt(text); if (!isNaN(v)) root.monitorBrightness = v } }
     }
@@ -438,7 +517,7 @@ ShellRoot {
     property int fanBrightness: -1
     property int fanWanted: -1
     Process {
-        running: true
+        running: root.has("fans")
         command: [root.home + "/.local/bin/wallcolors", "--fan-brightness"]
         stdout: StdioCollector { onStreamFinished: { const v = parseInt(text); if (!isNaN(v)) root.fanBrightness = v } }
     }
@@ -476,7 +555,7 @@ ShellRoot {
     property var lcdPending: ({})
     property var lcdQueue: []
 
-    function lcdRun(args) { lcdQueue.push(args); lcdNext() }
+    function lcdRun(args) { if (!has("cooler-lcd")) return; lcdQueue.push(args); lcdNext() }
     function lcdNext() {
         if (lcdProcess.running || !lcdQueue.length) return
         lcdProcess.command = [home + "/.local/bin/tuflcd"].concat(lcdQueue.shift())
@@ -508,7 +587,7 @@ ShellRoot {
     }
     Process {
         id: lcdProcess
-        running: true
+        running: root.has("cooler-lcd")
         command: [root.home + "/.local/bin/tuflcd", "status"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -531,7 +610,7 @@ ShellRoot {
     // `qs -c minimal ipc call lcd toggle`, `... start`, `... stop`, `... layout dashboard|gauges|clock|music`
     IpcHandler {
         target: "lcd"
-        function toggle(): void { root.togglePopup("lcd", root.focusedScreen()) }
+        function toggle(): void { if (root.has("cooler-lcd")) root.togglePopup("lcd", root.focusedScreen()) }
         function close(): void { root.closePopup() }
         function start(): void { root.lcdRun(["start"]) }
         function stop(): void { root.lcdRun(["stop"]) }
@@ -564,6 +643,33 @@ ShellRoot {
     IpcHandler {
         target: "quick"
         function toggle(): void { root.togglePopup("quick", root.focusedScreen()) }
+        function close(): void { root.closePopup() }
+    }
+
+    // ---- Game Mode style menu (DeckMenu.qml) ----
+    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." button and the bumpers
+    signal deckTab(int by)
+    Process {
+        id: deckButtons
+        running: root.has("deck-menu")
+        command: [root.home + "/.local/bin/deckbuttons"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (line === "quick") root.toggleDeck()
+                else if (line === "l1") root.deckTab(-1)
+                else if (line === "r1") root.deckTab(1)
+            }
+        }
+        stderr: SplitParser { onRead: line => console.log(line) }
+        onExited: deckButtonsRestart.start()
+    }
+    Timer { id: deckButtonsRestart; interval: 5000; onTriggered: deckButtons.running = true }
+    function toggleDeck() { if (has("deck-menu")) togglePopup("deck", focusedScreen()) }
+
+    // `qs -c minimal ipc call deck toggle` (SUPER+SHIFT+A)
+    IpcHandler {
+        target: "deck"
+        function toggle(): void { root.toggleDeck() }
         function close(): void { root.closePopup() }
     }
 
@@ -648,6 +754,24 @@ ShellRoot {
             onCloseRequested: root.closePopup()
           }
 
+          RadialMenu {
+            screen: perScreen.modelData
+            theme: root
+            menu: root.radialMenu
+            item: root.radialItem
+            stickX: root.radialX
+            stickY: root.radialY
+            visible: !!root.radialMenu && root.radialScreen === perScreen.modelData.name
+          }
+
+          OnScreenKeyboard {
+            id: keyboardWindow
+            screen: perScreen.modelData
+            theme: root
+            open: root.keyboardScreen === perScreen.modelData.name
+            onCloseRequested: root.keyboardScreen = ""
+          }
+
           MediaPanel {
             theme: root
             bar: barWindow
@@ -707,6 +831,19 @@ ShellRoot {
             onCloseRequested: root.closePopup()
           }
 
+          DeckMenu {
+            id: deckMenu
+            screen: perScreen.modelData
+            theme: root
+            bar: barWindow
+            visible: root.popup === "deck" && root.popupScreen === perScreen.modelData.name
+            onCloseRequested: root.closePopup()
+            Connections {
+                target: root
+                function onDeckTab(by) { deckMenu.stepTab(by) }
+            }
+          }
+
           ScreenshotMenu {
             screen: perScreen.modelData
             theme: root
@@ -718,6 +855,7 @@ ShellRoot {
           PanelWindow {
             id: barWindow
             readonly property var modelData: perScreen.modelData
+            readonly property var keyboard: keyboardWindow   // for the popups' focus grabs
             screen: modelData
 
             anchors { top: true; left: true; right: true }
@@ -784,6 +922,7 @@ ShellRoot {
             // Spotify: pick something to play, plus a play button while no player is open
             Row {
                 id: spotifyRow
+                visible: root.has("spotify")
                 readonly property bool open: root.popup === "spotify" && root.popupScreen === barWindow.modelData.name
                 anchors { left: workspaceRow.right; leftMargin: 14; verticalCenter: parent.verticalCenter }
                 spacing: 10
@@ -819,7 +958,7 @@ ShellRoot {
                 readonly property var player: root.activePlayer
                 readonly property bool open: root.popup === "media" && root.popupScreen === barWindow.modelData.name
                 visible: !!player
-                anchors { left: spotifyRow.right; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                anchors { left: spotifyRow.visible ? spotifyRow.right : workspaceRow.right; leftMargin: spotifyRow.visible ? 10 : 14; verticalCenter: parent.verticalCenter }
                 spacing: 8
 
                 // room up to the clock, so a long title never runs into it
@@ -1002,7 +1141,7 @@ ShellRoot {
                 Text {
                     readonly property var bat: UPower.displayDevice
                     readonly property int pct: Math.round(bat.percentage * 100)
-                    // Plugged in = not on battery. UPower.onBattery also covers laptops'
+                    // Plugged in = not on battery. UPower.onBattery also covers the Deck's
                     // "pending charge" / "not charging" states near full, which state alone misses.
                     // Hidden on desktops (no laptop battery).
                     readonly property bool charging: !UPower.onBattery

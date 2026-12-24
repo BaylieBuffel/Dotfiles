@@ -1,19 +1,41 @@
 ---- AUTOSTART ----
+local has = require("modules").has
+
 hl.on("hyprland.start", function()
-	hl.exec_cmd("systemctl --user start hyprpolkitagent")
-	-- Share the Qt theme and editor vars with systemd user services, then restart the portal so
-	-- it picks them up (apps get the dark colour-scheme preference from its Settings portal)
-	hl.exec_cmd("systemctl --user import-environment QT_QPA_PLATFORMTHEME EDITOR VISUAL; systemctl --user restart xdg-desktop-portal")
-	-- OpenRGB server: finds the RGB devices once, so wallcolors (fan/mouse colour, the fan
-	-- brightness slider) sets them in milliseconds instead of re-detecting every time
-	hl.exec_cmd("openrgb --server >/dev/null 2>&1")
+	if has("theme-kde") then
+		hl.exec_cmd("/usr/lib/polkit-kde-authentication-agent-1")
+	else
+		hl.exec_cmd("systemctl --user start hyprpolkitagent")
+	end
+	-- Steam's Game Mode sets XDG_DESKTOP_PORTAL_DIR="" in the systemd user env (Plasma resets it,
+	-- Hyprland doesn't). That hides every portal backend, so apps never get the dark colour-scheme
+	-- preference from the Settings portal. Clear it, share the Qt theme and editor vars, restart the portal.
+	hl.exec_cmd("systemctl --user unset-environment XDG_DESKTOP_PORTAL_DIR; systemctl --user import-environment QT_QPA_PLATFORMTHEME EDITOR VISUAL; systemctl --user restart xdg-desktop-portal")
+	if has("fans") then
+		-- OpenRGB server: finds the RGB devices once, so wallcolors (fan/mouse colour, the fan
+		-- brightness slider) sets them in milliseconds instead of re-detecting every time
+		hl.exec_cmd("openrgb --server >/dev/null 2>&1")
+	end
 	hl.exec_cmd("qs -c minimal")
-	hl.exec_cmd("steam -silent") -- starts in the tray
-	-- Qt only checks for a tray once, at startup: wait for Quickshell's, or there is no icon
-	hl.exec_cmd("gdbus wait --session --timeout 30 org.kde.StatusNotifierWatcher; deskflow")
+	if has("steam") and has("steam-input") then
+		-- extest: Steam Input sends desktop mouse/keyboard via XTest, which Hyprland ignores
+		hl.exec_cmd("env LD_PRELOAD=/usr/lib/libextest.so steam")
+	elseif has("steam") then
+		hl.exec_cmd("steam -silent") -- starts in the tray
+	end
+	if has("deskflow") then
+		-- Qt only checks for a tray once, at startup: wait for Quickshell's, or there is no icon
+		hl.exec_cmd("gdbus wait --session --timeout 30 org.kde.StatusNotifierWatcher; deskflow")
+	end
 	hl.exec_cmd("wl-paste --watch cliphist store")
-	hl.exec_cmd("spotifyd")
-	hl.exec_cmd("tuflcd login") -- cooler LCD, if "Start at login" is on in its menu
-	hl.exec_cmd("easyeffects -w")
+	if has("spotify") then
+		hl.exec_cmd("spotifyd")
+	end
+	if has("cooler-lcd") then
+		hl.exec_cmd("tuflcd login") -- if "Start at login" is on in its menu
+	end
+	if has("easyeffects") then
+		hl.exec_cmd("easyeffects -w")
+	end
 	hl.exec_cmd("hyprctl setcursor Bibata-Modern-Ice")
 end)

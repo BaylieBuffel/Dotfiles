@@ -19,7 +19,7 @@ PanelWindow {
     anchors.top: true            // only top anchored: centred horizontally
     margins.top: 6
     implicitWidth: 480
-    implicitHeight: 500
+    implicitHeight: Math.min(500, theme.popupRoom(screen))
     exclusiveZone: 0
     color: "transparent"
 
@@ -29,7 +29,7 @@ PanelWindow {
 
     HyprlandFocusGrab {
         active: popup.visible
-        windows: [popup, popup.bar]
+        windows: [popup, popup.bar, popup.bar.keyboard]
         onCleared: popup.closeRequested()
     }
 
@@ -203,7 +203,7 @@ PanelWindow {
                             font { family: popup.theme.font; pixelSize: 13 }
                         }
 
-                        // Delete button (shown on the hovered/selected row)
+                        // Delete button (shown on the hovered/selected row; easy to tap on the Deck)
                         Text {
                             visible: row.ListView.isCurrentItem
                             text: "󰅖"

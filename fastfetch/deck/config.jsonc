@@ -1,0 +1,31 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
+  // ANSI colour names only, so everything follows the wallpaper colours (wallcolors -> kitty)
+  "logo": {
+    "type": "small",
+    "color": { "1": "blue", "2": "blue" },
+    "padding": { "top": 1, "left": 2, "right": 4 }
+  },
+  "display": {
+    "separator": "",
+    "color": { "keys": "blue" },
+    "key": { "width": 11 },
+    // Box sides: left edge, 38 columns right for the right edge, then back to the key.
+    // Relative moves, so any logo width works. --key-padding-left breaks the box: use the logo padding.
+    "constants": ["│\u001b[38C│\u001b[38D"]
+  },
+  "modules": [
+    { "type": "custom", "key": "┌──────────────────────────────────────┐", "format": "" },
+    { "type": "os", "key": "{$1}os", "format": "{name}" },
+    { "type": "kernel", "key": "{$1}kernel", "format": "{release}" },
+    { "type": "wm", "key": "{$1}wm", "format": "{pretty-name}" },
+    { "type": "packages", "key": "{$1}pkgs", "format": "{all}" },
+    { "type": "cpu", "key": "{$1}cpu", "format": "{name}" },
+    { "type": "gpu", "key": "{$1}gpu", "format": "{name}" },
+    { "type": "memory", "key": "{$1}memory", "format": "{used} / {total}" },
+    { "type": "uptime", "key": "{$1}uptime" },
+    { "type": "custom", "key": "├──────────────────────────────────────┤", "format": "" },
+    { "type": "colors", "key": "{$1}", "symbol": "circle" },
+    { "type": "custom", "key": "└──────────────────────────────────────┘", "format": "" }
+  ]
+}

@@ -18,7 +18,7 @@ matugen picks a Material You palette from the image, then this writes:
   ~/.config/luciole/colors.toml           Luciole file manager (live)
 and sets the mouse and the case fans (OpenRGB) and the Womier SK80 keyboard
 (sk80ctl) to the wallpaper's accent colour, and the cooler LCD's colours when its menu
-is set to follow the wallpaper (tuflcd).  Called by Quickshell whenever the wallpaper changes.
+is set to follow the wallpaper (tuflcd), each only if its module was picked in install.sh.  Called by Quickshell whenever the wallpaper changes.
 
 Env overrides: WALLCOLORS_SCHEME (matugen scheme type, default scheme-tonal-spot),
 WALLCOLORS_MOUSE / WALLCOLORS_FANS (OpenRGB device names; empty = skip),
@@ -44,6 +44,13 @@ MOUSE = os.environ.get("WALLCOLORS_MOUSE", "Glorious Model I")
 # The fans are on the motherboard's ARGB headers (Mystic Light); Static colours every header
 FANS = os.environ.get("WALLCOLORS_FANS", "MSI MAG B650 TOMAHAWK WIFI (MS-7D75)")
 SK80CTL = os.environ.get("SK80CTL") or shutil.which("sk80ctl") or str(HOME / ".local/src/womier-sk80/bin/sk80ctl")
+
+
+# Modules picked in install.sh: only theme what is installed
+try:
+    MODULES = set(json.loads((CONFIG / "dotfiles/modules.json").read_text())["modules"])
+except (OSError, ValueError, KeyError):
+    MODULES = set()
 
 
 def log(*a):
@@ -199,10 +206,11 @@ def theme_apps(c):
     content = REPO / "browser/userContent.css"
     if content.exists():
         write(OUT / "userContent.css", firefox + content.read_text())
-    for path, text in ((CONFIG / "qt6ct/wallcolors.conf", qt_conf(c)),
-                       (CONFIG / "luciole/colors.toml", luciole_toml(c))):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write(path, text)
+    for module, path, text in (("theme-qt6ct", CONFIG / "qt6ct/wallcolors.conf", qt_conf(c)),
+                               ("luciole", CONFIG / "luciole/colors.toml", luciole_toml(c))):
+        if module in MODULES:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write(path, text)
 
 
 # ---------- writers ----------
@@ -242,18 +250,18 @@ def dimmed(color, percent):
     return hexc(*(v * percent / 100 for v in rgb(color))).lstrip("#")
 
 
-# openrgb goes through the OpenRGB server Hyprland starts (autostart.lua), which has already found
+# openrgb goes through the OpenRGB server Hyprland starts (autostart.lua, fans module), which has already found
 # the devices: ~25 ms a call instead of ~1.5 s of detection. Without a server it detects itself.
 def apply_fans(color):
-    if FANS and shutil.which("openrgb"):
+    if "fans" in MODULES and FANS and shutil.which("openrgb"):
         run(["openrgb", "-d", FANS, "-m", "Static", "-c", dimmed(color, fan_level())])
 
 
 def apply_rgb(color):
-    if shutil.which("openrgb") and MOUSE:
+    if "mouse-rgb" in MODULES and shutil.which("openrgb") and MOUSE:
         run(["openrgb", "-d", MOUSE, "-m", "Custom", "-c", color])
     apply_fans(color)
-    if Path(SK80CTL).exists():
+    if "sk80" in MODULES and Path(SK80CTL).exists():
         run([SK80CTL, "lighting", "--mode", "static", "--color", color])
 
 
@@ -297,7 +305,8 @@ def main():
         subprocess.run(["hyprctl", "reload"], capture_output=True)
 
     theme_apps(colors)
-    run([str(REPO / "scripts/tuflcd"), "theme"])    # cooler LCD, if it follows the wallpaper
+    if "cooler-lcd" in MODULES:
+        run([str(REPO / "scripts/tuflcd"), "theme"])    # if it follows the wallpaper
     apply_rgb(shell["led"])
 
 
