@@ -482,6 +482,10 @@ ShellRoot {
         brightnessSetter.command = ["brightnessctl", "-q", "-c", "backlight", "-e4", "-n2", "set", p + "%"]
         brightnessSetter.running = true
     }
+    function stepBrightness(by) {
+        if (by < 0 && brightness <= 10) return     // the keys go lower; setBrightness would raise it to 10%
+        setBrightness(brightness + by)
+    }
 
     // `qs -c minimal ipc call brightness set 60`, `... get`  (the slider is in QuickMenu)
     IpcHandler {
@@ -649,7 +653,8 @@ ShellRoot {
     }
 
     // ---- Game Mode style menu (DeckMenu.qml) ----
-    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." and Steam buttons and the bumpers
+    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." and Steam buttons, the bumpers,
+    // and the left stick while "..." is held (brightness, in the same steps as the keys)
     signal deckTab(int by)
     Process {
         id: deckButtons
@@ -659,6 +664,8 @@ ShellRoot {
             onRead: line => {
                 if (line === "quick") root.toggleDeck()
                 else if (line === "steam") root.togglePopup("menu", root.focusedScreen())
+                else if (line === "brighter") root.stepBrightness(5)
+                else if (line === "dimmer") root.stepBrightness(-5)
                 else if (line === "l1") root.deckTab(-1)
                 else if (line === "r1") root.deckTab(1)
             }
