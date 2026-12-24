@@ -490,6 +490,37 @@ ShellRoot {
         function get(): int { return root.brightness }
     }
 
+    // ---- Volume and brightness popup (LevelPopup.qml) ----
+    // Shown when a value changes, whoever changed it (keys, sliders, other programs).
+    property string levelKind: "volume"
+    property string levelScreen: ""        // "" = hidden
+    Timer { id: levelTimer; interval: 1500; onTriggered: root.levelScreen = "" }
+    function showLevel(kind) {
+        // these menus already show the slider that moves
+        if (popup === "quick" || (popup === "audio" && kind === "volume")) return
+        levelKind = kind
+        levelScreen = focusedScreen()
+        levelTimer.restart()
+    }
+
+    // null until PipeWire has sent the output's real volume
+    readonly property var sinkAudio: Pipewire.defaultAudioSink?.ready ? Pipewire.defaultAudioSink.audio : null
+    readonly property int volume: Math.round((sinkAudio?.volume ?? 0) * 100)
+    readonly property bool volumeMuted: sinkAudio?.muted ?? false
+    // At startup and after switching outputs the volume loads (and WirePlumber restores the saved
+    // one) without anyone changing it, so a new output's first second doesn't count.
+    property var levelSink: null
+    Timer { id: sinkSettling; interval: 1000 }
+    function volumeUpdated() {
+        if (sinkAudio !== levelSink) { levelSink = sinkAudio; sinkSettling.restart() }
+        else if (sinkAudio && !sinkSettling.running) showLevel("volume")
+    }
+    onSinkAudioChanged: volumeUpdated()
+    onVolumeChanged: volumeUpdated()
+    onVolumeMutedChanged: volumeUpdated()
+    // `backlight` is set last when the first value loads, so that one doesn't count either
+    onBrightnessChanged: if (backlight) showLevel("brightness")
+
     // ---- Monitor brightness (DDC/CI) ----
     // scripts/monbright runs ddcutil on every external monitor. -1 = no DDC monitor (slider hidden).
     // ddcutil takes a moment per call, so while one runs only the latest value waits.
@@ -805,6 +836,13 @@ ShellRoot {
             theme: root
             toasts: root.toasts
             visible: root.toasts.length > 0 && root.toastScreen === perScreen.modelData.name
+          }
+
+          LevelPopup {
+            screen: perScreen.modelData
+            theme: root
+            kind: root.levelKind
+            visible: root.levelScreen === perScreen.modelData.name
           }
 
           NotificationPanel {
