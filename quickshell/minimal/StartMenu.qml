@@ -1,7 +1,7 @@
 // Start menu: app search + launcher, with power buttons at the bottom.
 // Apps are ordered by how often they were launched from this menu, and can be
 // filtered by category (Tab / Shift+Tab, or tap a chip).
-// Opened from the bar button, SUPER+Space, or `qs -c minimal ipc call menu toggle`.
+// Opened from the bar button, SUPER+Space, the Deck's Steam button (scripts/deckbuttons), or `qs -c minimal ipc call menu toggle`.
 import QtQuick
 import QtQuick.Layouts
 import Quickshell

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Report the Steam Deck buttons the shell's Game Mode style menu uses (DeckMenu.qml).
+"""Report the Steam Deck buttons the shell uses (DeckMenu.qml, StartMenu.qml).
 
-Steam doesn't pass the quick access button ("...") on to the desktop, so this reads the
-controller's own reports from its hidraw device. Prints one line per press:
+Steam doesn't pass the quick access ("...") and Steam buttons on to the desktop, so this reads
+the controller's own reports from its hidraw device. Prints one line per press:
 
   quick     the quick access button, unless a game started by Steam or Big Picture has focus:
             Steam opens its own menu there
+  steam     the Steam button, tapped on its own: printed on release, and not after a long hold or
+            when anything else was pressed or touched meanwhile (Steam+X and other shortcuts).
+            Left out in games and Big Picture too
   l1, r1    the bumpers (they switch tabs in the menu)
 
 It only listens: Steam still gets every button. Started (and restarted) by quickshell. Needs
@@ -25,6 +28,8 @@ DECK_CONTROLLER = "000028DE:00001205"
 VENDOR_USAGE = b"\x06\xff\xff"      # report descriptor of the interface with the real reports
 STATE_REPORT = b"\x01\x00\x09"
 BUTTONS = {"quick": (14, 0x04), "l1": (8, 0x08), "r1": (8, 0x04)}   # name: byte, bit
+STEAM_BUTTON = 0x20 << 8            # in bytes 8 to 15, which hold every button, pad and stick touch
+TAP_TIME = 0.5                      # seconds; a longer press isn't a tap
 # Reports arrive 250 times a second and the kernel keeps the last 64 of them, so reading them in
 # batches misses nothing and lets the CPU sleep in between.
 INTERVAL = 0.05
@@ -61,6 +66,8 @@ def steam_has_focus():
 
 def listen(fd):
     held = None         # unknown until the first report, so a button held at startup doesn't count
+    last = None         # every button in the previous report
+    tap = None          # when the Steam button went down, while it can still become a tap
     while True:
         select.select([fd], [], [])
         time.sleep(INTERVAL)
@@ -76,6 +83,18 @@ def listen(fd):
                 if name != "quick" or not steam_has_focus():
                     print(name, flush=True)
             held = now
+
+            buttons = int.from_bytes(report[8:16], "little")
+            pressed = buttons & ~last if last is not None else 0
+            last = buttons
+            if pressed == STEAM_BUTTON:     # a thumb already resting on a pad doesn't matter
+                tap = time.monotonic()
+            elif pressed:
+                tap = None
+            elif tap is not None and not buttons & STEAM_BUTTON:
+                if time.monotonic() - tap < TAP_TIME and not steam_has_focus():
+                    print("steam", flush=True)
+                tap = None
 
 
 def main():

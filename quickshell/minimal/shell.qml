@@ -208,8 +208,10 @@ ShellRoot {
     Process {
         id: steamRadial
         running: root.has("steam-input")
-        // without the on-screen keyboard module, Steam keeps its own keyboard
-        command: [root.home + "/.local/bin/steamradial"].concat(root.has("keyboard") ? [] : ["--no-keyboard"])
+        // without the on-screen keyboard module, Steam keeps its own keyboard; with the Deck menu
+        // module the Steam button opens the start menu, so it shouldn't open Steam too
+        command: [root.home + "/.local/bin/steamradial"].concat(root.has("keyboard") ? [] : ["--no-keyboard"],
+                                                               root.has("deck-menu") ? ["--no-steam-focus"] : [])
         stdout: SplitParser {
             onRead: line => {
                 let m
@@ -647,7 +649,7 @@ ShellRoot {
     }
 
     // ---- Game Mode style menu (DeckMenu.qml) ----
-    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." button and the bumpers
+    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." and Steam buttons and the bumpers
     signal deckTab(int by)
     Process {
         id: deckButtons
@@ -656,6 +658,7 @@ ShellRoot {
         stdout: SplitParser {
             onRead: line => {
                 if (line === "quick") root.toggleDeck()
+                else if (line === "steam") root.togglePopup("menu", root.focusedScreen())
                 else if (line === "l1") root.deckTab(-1)
                 else if (line === "r1") root.deckTab(1)
             }
