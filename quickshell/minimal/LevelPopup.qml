@@ -1,5 +1,6 @@
-// Small popup at the bottom of the screen with the new volume or brightness, shown for a moment
-// after either changes (shell.qml decides when). It never takes focus and clicks go through it.
+// Small popup at the top of the screen, under the bar, with the new volume or brightness. Shown
+// for a moment after either changes (shell.qml decides when). It never takes focus and clicks go
+// through it.
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
@@ -14,9 +15,9 @@ PanelWindow {
     readonly property bool muted: volume && theme.volumeMuted
     readonly property int percent: volume ? theme.volume : theme.brightness
 
-    anchors { bottom: true }
-    margins { bottom: 48 }
-    exclusiveZone: 0                    // stay above the on-screen keyboard
+    anchors { top: true }
+    margins { top: 6 }
+    exclusiveZone: 0                    // stay below the bar
     color: "transparent"
     implicitWidth: 260
     implicitHeight: 44
