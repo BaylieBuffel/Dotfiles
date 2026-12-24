@@ -1,6 +1,6 @@
 # Dotfiles
 
-Minimal Hyprland + Quickshell setup for my desktop PC and Steam Deck (CachyOS).
+Minimal Hyprland + Quickshell setup for my desktop PC (Arch) and Steam Deck (CachyOS).
 
 ```bash
 ./install.sh

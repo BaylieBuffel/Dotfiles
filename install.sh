@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the minimal Hyprland + Quickshell setup on a CachyOS desktop PC or Steam Deck.
+# Installs the minimal Hyprland + Quickshell setup on a desktop PC (Arch) or Steam Deck (CachyOS).
 # Shows a menu to pick the device and modules (modules/*.sh); the choice is remembered, and
 # rerunning adds what is newly picked and unlinks what no longer is.
 # Existing files are backed up, never deleted. Configs are symlinked back to this repo, so

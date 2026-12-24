@@ -1,4 +1,4 @@
--- Minimal Hyprland config for a desktop PC and a Steam Deck (CachyOS)
+-- Minimal Hyprland config for a desktop PC (Arch) and a Steam Deck (CachyOS)
 -- Docs: https://wiki.hypr.land/configuring/
 --
 -- Each section lives in its own file next to this one:
