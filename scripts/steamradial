@@ -10,7 +10,9 @@ Loader turns on) and prints one JSON object per line:
   {"active": false}
   {"keyboard": true}   Steam's keyboard was asked for (Steam+X)
 
-Steam's own desktop keyboard is kept from opening while this runs (not with --no-keyboard). x/y are the stick or pad position (-1 to 1, y up). Started by quickshell (RadialMenu.qml,
+Steam's own desktop keyboard is kept from opening while this runs (not with --no-keyboard).
+With --no-steam-focus the Steam button doesn't open Steam's window either while this runs, as it
+opens the start menu then (deckbuttons). x/y are the stick or pad position (-1 to 1, y up). Started by quickshell (RadialMenu.qml,
 OnScreenKeyboard.qml).
 Waits quietly while Steam isn't running.
 """
@@ -115,6 +117,18 @@ KEYBOARD_JS = r"""(() => {
 REMOVE_KEYBOARD_JS = """(() => { const s = window.__qsKeyboard; if (!s) return;
   delete s.store.UpdateDesiredWindows; delete window.__qsKeyboard; })()"""
 
+# "Guide button focuses Steam", which Steam's settings page leaves out on the Deck. Sent the way
+# that page does: a base64 CMsgClientSettings with only field 14002. True once Steam has it.
+FOCUS_JS = """(() => {
+  if (!window.App?.BHasCurrentUser?.()) return false;   // it is saved per user
+  const now = window.settingsStore?.clientSettings?.controller_guide_button_focus_steam;
+  if (now === %s) return true;
+  if (now !== undefined) SteamClient.Settings.SetSetting('%s');
+  return false;
+})()"""
+FOCUS_OFF_JS = FOCUS_JS % ("false", "kOsGAA==")
+FOCUS_ON_JS = FOCUS_JS % ("true", "kOsGAQ==")
+
 
 def emit(line):
     print(line, flush=True)
@@ -180,16 +194,22 @@ class Page:
     def run(self):
         self.call("Runtime.addBinding", name="qsRadialEvent")
         take_keyboard = "--no-keyboard" not in sys.argv
+        # what isn't wanted counts as done
         radial = keyboard = False
+        focus = "--no-steam-focus" not in sys.argv
+        restore_focus = not focus
         try:
             while True:
-                # separately, so one still works if a Steam update breaks the other
+                # separately, so the others still work if a Steam update breaks one
                 if take_keyboard and not keyboard and (keyboard := self.evaluate(KEYBOARD_JS) is True):
                     print("steamradial: took over Steam's keyboard", file=sys.stderr, flush=True)
+                if not focus and (focus := self.evaluate(FOCUS_OFF_JS) is True):
+                    print("steamradial: Steam button no longer opens Steam", file=sys.stderr, flush=True)
                 if not radial and (radial := self.install()):
                     print("steamradial: attached to Steam", file=sys.stderr, flush=True)
                 try:
-                    self.handle(json.loads(self.ws.recv(timeout=30 if radial and (keyboard or not take_keyboard) else 5)))
+                    done = radial and focus and (keyboard or not take_keyboard)
+                    self.handle(json.loads(self.ws.recv(timeout=30 if done else 5)))
                 except TimeoutError:
                     # Steam's UI reloads now and then, which drops the hooks
                     if (radial and not self.evaluate("!!window.__qsRadial")
@@ -198,6 +218,8 @@ class Page:
         except SystemExit:
             self.evaluate(REMOVE_KEYBOARD_JS)
             self.evaluate(REMOVE_JS)
+            if restore_focus:
+                self.evaluate(FOCUS_ON_JS)
             raise
 
 

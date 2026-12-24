@@ -208,8 +208,10 @@ ShellRoot {
     Process {
         id: steamRadial
         running: root.has("steam-input")
-        // without the on-screen keyboard module, Steam keeps its own keyboard
-        command: [root.home + "/.local/bin/steamradial"].concat(root.has("keyboard") ? [] : ["--no-keyboard"])
+        // without the on-screen keyboard module, Steam keeps its own keyboard; with the Deck menu
+        // module the Steam button opens the start menu, so it shouldn't open Steam too
+        command: [root.home + "/.local/bin/steamradial"].concat(root.has("keyboard") ? [] : ["--no-keyboard"],
+                                                               root.has("deck-menu") ? ["--no-steam-focus"] : [])
         stdout: SplitParser {
             onRead: line => {
                 let m
