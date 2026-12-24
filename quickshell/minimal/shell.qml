@@ -654,7 +654,7 @@ ShellRoot {
 
     // ---- Game Mode style menu (DeckMenu.qml) ----
     // deckbuttons (Dotfiles/scripts) reports the Deck's "..." and Steam buttons, the bumpers,
-    // and the left stick while "..." is held (brightness, in the same steps as the keys)
+    // and the left stick while "..." is held (brightness)
     signal deckTab(int by)
     Process {
         id: deckButtons
@@ -664,8 +664,8 @@ ShellRoot {
             onRead: line => {
                 if (line === "quick") root.toggleDeck()
                 else if (line === "steam") root.togglePopup("menu", root.focusedScreen())
-                else if (line === "brighter") root.stepBrightness(5)
-                else if (line === "dimmer") root.stepBrightness(-5)
+                else if (line === "brighter") root.stepBrightness(3)
+                else if (line === "dimmer") root.stepBrightness(-3)
                 else if (line === "l1") root.deckTab(-1)
                 else if (line === "r1") root.deckTab(1)
             }
