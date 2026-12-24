@@ -5,7 +5,11 @@ Steam doesn't pass the quick access ("...") and Steam buttons on to the desktop,
 the controller's own reports from its hidraw device. Prints one line per press:
 
   quick     the quick access button, unless a game started by Steam or Big Picture has focus:
-            Steam opens its own menu there
+            Steam opens its own menu there. Printed on release, and not if the left stick
+            changed the brightness meanwhile
+  brighter, dimmer
+            the left stick pushed up or down with the quick access button held, repeated until
+            either is let go. Also in games
   steam     the Steam button, tapped on its own: printed on release, and not after a long hold or
             when anything else was pressed or touched meanwhile (Steam+X and other shortcuts).
             Left out in games and Big Picture too
@@ -20,6 +24,7 @@ import json
 import os
 import select
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -29,6 +34,9 @@ VENDOR_USAGE = b"\x06\xff\xff"      # report descriptor of the interface with th
 STATE_REPORT = b"\x01\x00\x09"
 BUTTONS = {"quick": (14, 0x04), "l1": (8, 0x08), "r1": (8, 0x04)}   # name: byte, bit
 STEAM_BUTTON = 0x20 << 8            # in bytes 8 to 15, which hold every button, pad and stick touch
+LEFT_STICK_Y = 50                   # signed 16 bits, up is positive
+STICK_PUSHED = 16000                # about half way
+STICK_REPEAT = 0.15                 # seconds between brightness steps
 TAP_TIME = 0.5                      # seconds; a longer press isn't a tap
 # Reports arrive 250 times a second and the kernel keeps the last 64 of them, so reading them in
 # batches misses nothing and lets the CPU sleep in between.
@@ -68,6 +76,8 @@ def listen(fd):
     held = None         # unknown until the first report, so a button held at startup doesn't count
     last = None         # every button in the previous report
     tap = None          # when the Steam button went down, while it can still become a tap
+    quick = False       # the quick access button is down and hasn't been used with the stick
+    next_step = 0       # when the stick may change the brightness again
     while True:
         select.select([fd], [], [])
         time.sleep(INTERVAL)
@@ -76,13 +86,27 @@ def listen(fd):
                 report = os.read(fd, 64)
             except BlockingIOError:
                 break
-            if len(report) < 16 or report[:3] != STATE_REPORT:
+            if len(report) < LEFT_STICK_Y + 2 or report[:3] != STATE_REPORT:
                 continue
             now = {name for name, (byte, bit) in BUTTONS.items() if report[byte] & bit}
             for name in now - held if held is not None else ():
-                if name != "quick" or not steam_has_focus():
+                if name == "quick":
+                    quick = True
+                else:
                     print(name, flush=True)
             held = now
+
+            if "quick" in now:
+                stick, = struct.unpack_from("<h", report, LEFT_STICK_Y)
+                if abs(stick) > STICK_PUSHED:
+                    quick = False
+                    if time.monotonic() >= next_step:
+                        print("brighter" if stick > 0 else "dimmer", flush=True)
+                        next_step = time.monotonic() + STICK_REPEAT
+            elif quick:
+                quick = False
+                if not steam_has_focus():
+                    print("quick", flush=True)
 
             buttons = int.from_bytes(report[8:16], "little")
             pressed = buttons & ~last if last is not None else 0
