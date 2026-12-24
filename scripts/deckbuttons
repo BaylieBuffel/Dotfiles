@@ -36,7 +36,7 @@ BUTTONS = {"quick": (14, 0x04), "l1": (8, 0x08), "r1": (8, 0x04)}   # name: byte
 STEAM_BUTTON = 0x20 << 8            # in bytes 8 to 15, which hold every button, pad and stick touch
 LEFT_STICK_Y = 50                   # signed 16 bits, up is positive
 STICK_PUSHED = 16000                # about half way
-STICK_REPEAT = 0.15                 # seconds between brightness steps
+STICK_REPEAT = 0.2                  # seconds between brightness steps
 TAP_TIME = 0.5                      # seconds; a longer press isn't a tap
 # Reports arrive 250 times a second and the kernel keeps the last 64 of them, so reading them in
 # batches misses nothing and lets the CPU sleep in between.
