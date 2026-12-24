@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Minimal Hyprland + Quickshell setup for two machines running CachyOS: a desktop PC and a Steam Deck. It merges the former Desktop-Dotfiles and Deck-Dotfiles repos (both histories are in `git log`). There is no build step and no test suite.
+Minimal Hyprland + Quickshell setup for two machines: a desktop PC running Arch and a Steam Deck running CachyOS. It merges the former Desktop-Dotfiles and Deck-Dotfiles repos (both histories are in `git log`). There is no build step and no test suite.
 
 ## Devices and modules
 
