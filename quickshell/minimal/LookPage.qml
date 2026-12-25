@@ -1,4 +1,5 @@
-// Wallpapers above the look settings: the one in use, some others, and all of them in the picker.
+// Wallpapers: the one in use and some others, with a row that shows more of them. In the look
+// settings and in the quick access panel.
 import QtQuick
 import QtQuick.Layouts
 import Quickshell.Widgets
@@ -11,11 +12,12 @@ GridLayout {
     readonly property var theme: menu.theme
     // chosen when the page opens, so that picking one doesn't move them around
     property var shown: []
-    Component.onCompleted: pick()
+    property int count: 3               // how many it starts with
+    Component.onCompleted: { theme.reloadWallpapers(); pick() }
     Connections { target: page.theme; function onWallpapersChanged() { page.pick() } }
     function pick() {
         const all = theme.wallpapers, i = Math.max(0, all.indexOf(theme.wallpaper))
-        shown = all.slice(i).concat(all.slice(0, i)).slice(0, 3)
+        shown = all.slice(i).concat(all.slice(0, i))
     }
 
     columns: 3
@@ -23,13 +25,13 @@ GridLayout {
     rowSpacing: theme.gap
 
     Repeater {
-        model: page.shown
+        model: page.shown.slice(0, page.count)
         MenuRow {
             id: wall
             required property string modelData
             menu: page.menu
             Layout.preferredWidth: 1
-            implicitHeight: 150
+            implicitHeight: (page.width - 2 * page.columnSpacing) / 3 * 10 / 16
             onClicked: page.theme.setWallpaper(modelData)
             ClippingRectangle {
                 anchors.fill: parent
@@ -60,12 +62,13 @@ GridLayout {
         }
     }
     SwitchRow {
+        visible: page.shown.length > page.count
         menu: page.menu
         Layout.columnSpan: 3
-        Layout.bottomMargin: 14
         icon: "󰸉"
-        title: "All wallpapers"
-        more: true
-        onClicked: page.theme.openPopup("wallpaper", page.theme.popupScreen)
+        title: "More wallpapers"
+        value: page.count + " of " + page.shown.length
+        onClicked: page.count += 12
     }
+    Item { Layout.columnSpan: 3; implicitHeight: 14 }
 }

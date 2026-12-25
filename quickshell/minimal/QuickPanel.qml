@@ -3,9 +3,10 @@
 // "..." button (scripts/deckbuttons) or `qs -c minimal ipc call quick toggle`; the bell and SUPER+N
 // open it on the notifications.
 //   D-pad / arrows   pick a row, left and right change a level; up from the first row is the tabs
-//   A / Enter        switch or open the row        B / Escape   close
+//   A / Enter        switch or open the row        B / Escape   back, close
 //   L1, R1 / Tab     previous, next tab            Y / Space    dismiss a notification, open the arrow
-// Performance settings go through steamosctl (SteamOS Manager), like Game Mode's own.
+// Arrows open their settings (SectionPage), the wallpapers or Spotify in the panel itself, never in
+// another menu. Performance settings go through steamosctl (SteamOS Manager), like Game Mode's own.
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -35,12 +36,13 @@ PanelWindow {
     WlrLayershell.namespace: "quickshell-quick"
 
     HyprlandFocusGrab {
-        active: popup.visible
+        // Off while typing a password: a tap on Steam's on-screen keyboard counts as an outside click
+        active: popup.visible && !(view.item?.asking ?? false)
         windows: [popup, popup.bar, popup.bar.keyboard]
         onCleared: popup.closeRequested()
     }
 
-    onVisibleChanged: if (visible) { view.current = null; view.contentY = 0; tabsPicked = false; keys.forceActiveFocus() }
+    onVisibleChanged: if (visible) { view.current = null; view.contentY = 0; tabsPicked = false; shotDelay = false; keys.forceActiveFocus() }
 
     // ---- Tabs ----
     readonly property var tabs: [
@@ -51,10 +53,22 @@ PanelWindow {
     ]
     readonly property int tab: theme.panelTab   // the last one is kept until the shell restarts
     property bool tabsPicked: false             // the D-pad is on the tabs
-    function showTab(i) { theme.panelTab = (i + tabs.length) % tabs.length }
+    function showTab(i) { theme.panelPage = ""; theme.panelTab = (i + tabs.length) % tabs.length; keys.forceActiveFocus() }
     function stepTab(by) { if (visible) showTab(tab + by) }
 
-    function open(section) { theme.openSettings(section, screenName) }
+    // ---- Behind an arrow ----
+    readonly property string page: visible ? theme.panelPage : ""
+    readonly property bool picking: page === "spotify"
+    readonly property var section: page === "wallpaper" ? { name: "Wallpapers", page: "LookPage.qml", with: { count: 12 }, rows: [] }
+        : page === "cooler" ? { name: "Cooler LCD", page: "CoolerPage.qml", with: { heading: false }, rows: [] }
+        : theme.settingsModel.byId(page)
+    function open(name) {
+        const byKey = view.current !== null
+        theme.panelPage = name
+        if (picking) picker.opened()
+        else if (byKey) Qt.callLater(() => view.move(1))
+    }
+    function back() { theme.panelPage = ""; keys.forceActiveFocus() }
 
     // The page, then the power buttons under it
     function move(by) {
@@ -83,7 +97,7 @@ PanelWindow {
         Keys.onPressed: event => {
             event.accepted = true
             switch (event.key) {
-            case Qt.Key_Escape: popup.closeRequested(); break
+            case Qt.Key_Escape: popup.page ? popup.back() : popup.closeRequested(); break
             case Qt.Key_Tab: popup.stepTab(1); break
             case Qt.Key_Backtab: popup.stepTab(-1); break
             case Qt.Key_Up: popup.move(-1); break
@@ -239,7 +253,7 @@ PanelWindow {
         id: tile
         property string title
         property string detail
-        property string section         // of the settings menu, "" = no arrow
+        property string section         // what the arrow opens, "" = no arrow
         signal moreClicked()
         menu: view
         Layout.preferredWidth: 1        // equal columns
@@ -257,6 +271,28 @@ PanelWindow {
             width: 44; height: 40
             onClicked: popup.open(tile.section)
             Glyph { anchors.centerIn: parent; theme: popup.theme; text: "󰅂"; size: 20; color: tile.ink }
+        }
+    }
+
+    // Takes a screenshot, once the panel has faded out (0.6 s, hypr/looks.lua)
+    property bool shotDelay: false
+    component Shot: MenuRow {
+        id: shot
+        property string icon
+        property string title
+        property string mode
+        menu: view
+        Layout.preferredWidth: 1
+        implicitHeight: 64
+        onClicked: if (mode) {
+            popup.closeRequested()
+            Quickshell.execDetached([popup.theme.home + "/.local/bin/screenshot", mode, popup.shotDelay ? "3" : "0.7"])
+        }
+        Column {
+            anchors.centerIn: parent
+            spacing: 2
+            Glyph { anchors.horizontalCenter: parent.horizontalCenter; theme: popup.theme; text: shot.icon; size: 22; color: shot.ink }
+            Label { text: shot.title; color: shot.ink; font { pixelSize: 15; weight: Font.DemiBold } }
         }
     }
 
@@ -438,22 +474,27 @@ PanelWindow {
                     title: "Cooler LCD"
                     detail: popup.theme.lcd.running ? "On" : "Off"
                     on: popup.theme.lcd.running ?? false
-                    section: "lights"
+                    section: "cooler"
                     onClicked: popup.theme.lcdRun([on ? "stop" : "start"])
                 }
             }
-            Gap {}
-            Link {
-                icon: "󰩭"; title: "Take a screenshot"; shortcut: "Super Shift S"
-                onClicked: popup.theme.openPopup("screenshot", popup.screenName)
+            Label { Layout.margins: 12; Layout.bottomMargin: 4; text: "Take a screenshot"; color: popup.theme.dim }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.bottomMargin: 10
+                spacing: popup.theme.gap
+                Shot { icon: "󰩭"; title: "Region"; mode: "region" }
+                Shot { icon: "󰖯"; title: "Window"; mode: "window" }
+                Shot { icon: "󰍹"; title: "Screen"; mode: "screen" }
+                Shot { icon: "󰔝"; title: "3 s delay"; on: popup.shotDelay; onClicked: popup.shotDelay = !popup.shotDelay }
             }
             Link {
-                icon: "󰸉"; title: "Change wallpaper"; shortcut: "Super Shift W"
-                onClicked: popup.theme.openPopup("wallpaper", popup.screenName)
+                icon: "󰸉"; title: "Change wallpaper"; more: true
+                onClicked: popup.open("wallpaper")
             }
             Link {
                 icon: "󰒓"; title: "Settings"; shortcut: "Super ,"
-                onClicked: popup.open("")
+                onClicked: popup.theme.openSettings("", popup.screenName)
             }
         }
     }
@@ -649,7 +690,7 @@ PanelWindow {
             Link {
                 visible: popup.theme.has("spotify")
                 icon: "󰓇"; title: "Pick from Spotify"; more: true
-                onClicked: popup.theme.openPopup("spotify", popup.screenName)
+                onClicked: popup.open("spotify")
             }
             Label {
                 visible: popup.spotify.devices.length > 0
@@ -729,13 +770,49 @@ PanelWindow {
             Bumper { text: "R1" }
         }
 
+        // Where an arrow led, and the way back
+        MenuRow {
+            id: header
+            menu: view
+            visible: popup.page !== ""
+            anchors { left: parent.left; right: parent.right; top: strip.bottom; topMargin: 12
+                      leftMargin: popup.theme.inset; rightMargin: popup.theme.inset }
+            height: visible ? popup.theme.rowHeight : 0
+            color: hovered ? popup.theme.surface : "transparent"
+            onClicked: popup.back()
+            Glyph {
+                id: backIcon
+                anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                theme: popup.theme; text: "󰁍"; size: 24
+            }
+            Label {
+                anchors { left: backIcon.right; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                text: popup.picking ? "Spotify" : popup.section.name
+                font { pixelSize: 24; weight: Font.DemiBold }
+            }
+        }
+
         RowView {
             id: view
-            anchors { left: parent.left; right: parent.right; top: strip.bottom; bottom: power.top
-                      leftMargin: popup.theme.inset; rightMargin: popup.theme.inset; topMargin: 12; bottomMargin: 8 }
+            anchors { left: parent.left; right: parent.right; top: popup.page ? header.bottom : strip.bottom; bottom: power.top
+                      leftMargin: popup.theme.inset; rightMargin: popup.theme.inset; topMargin: popup.page ? 8 : 12; bottomMargin: 8 }
             theme: popup.theme
             shown: popup.visible
-            page: [notificationsPage, settingsPage, performancePage, musicPage][popup.tab]
+            visible: !popup.picking
+            onLeave: keys.forceActiveFocus()
+            page: popup.page && !popup.picking ? sectionPage
+                : [notificationsPage, settingsPage, performancePage, musicPage][popup.tab]
+        }
+        Component {
+            id: sectionPage
+            SectionPage { menu: view; section: popup.section; width: parent?.width ?? 0 }
+        }
+        SpotifyPicker {
+            id: picker
+            anchors { fill: view; leftMargin: 12; rightMargin: 12 }
+            visible: popup.picking
+            theme: popup.theme
+            onCloseRequested: popup.back()
         }
 
         PowerButtons {

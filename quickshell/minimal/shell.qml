@@ -216,6 +216,7 @@ ShellRoot {
     // "quick", "settings", "spotify", "lcd" or "") and on which screen.
     // Only one popup is open at a time.
     property string popup: ""
+    onPopupChanged: panelPage = ""
     property string popupScreen: ""
 
     // Tray icon whose menu is open (popup === "tray"), and where it sits in the bar
@@ -494,6 +495,9 @@ ShellRoot {
     }
     // The history is the first tab of the quick access panel
     property int panelTab: 1
+    // What an arrow in the panel opened: a section of the settings, "wallpaper", "spotify", or "" = the tab
+    property string panelPage: ""
+    onPanelTabChanged: panelPage = ""
     readonly property bool historyOpen: popup === "quick" && panelTab === 0
     onHistoryOpenChanged: if (historyOpen) { unread = 0; toastIds = [] }
     // Opens where it was left, but not on the notifications: those have their own button and keys

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Cooler LCD control for the bar's LCD menu (quickshell/minimal/LcdMenu.qml). Uses the TUF-LCD repo
+# Cooler LCD control for the shell's LCD settings (quickshell/minimal/CoolerPage.qml). Uses the TUF-LCD repo
 # that ~/.local/bin/tuf_lcd links to, and the same tuf_config.json as its config_gui.py.
 #
 #   tuflcd status             JSON: config, running, device state, last error, colour presets
