@@ -107,7 +107,7 @@ PanelWindow {
                 visible: !!popup.centre
                 text: popup.centre ? popup.centre.description || popup.centre.label : ""
                 color: popup.item === 0 ? popup.theme.bg : popup.theme.fg
-                font { family: popup.theme.font; pixelSize: 13; bold: true }
+                font { family: popup.theme.font; pixelSize: 15; bold: true }
             }
         }
 

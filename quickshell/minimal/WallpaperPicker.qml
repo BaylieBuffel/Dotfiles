@@ -18,7 +18,7 @@ PanelWindow {
     signal closeRequested()
 
     anchors.top: true            // only top anchored: centred horizontally
-    margins.top: 6
+    margins.top: 0
     implicitWidth: Math.min(760, (screen?.width ?? 800) - 40)
     implicitHeight: Math.min(520, theme.popupRoom(screen))
     exclusiveZone: 0
@@ -56,11 +56,9 @@ PanelWindow {
         if (close) closeRequested()
     }
 
-    Rectangle {
+    Sheet {
         anchors.fill: parent
-        radius: 0
-        color: popup.theme.bg
-        border { width: 2; color: popup.theme.surface }
+        theme: popup.theme
 
         ColumnLayout {
             anchors { fill: parent; margins: 12 }
@@ -74,7 +72,7 @@ PanelWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 38
-                    radius: 0
+                    radius: popup.theme.corner
                     color: popup.theme.surface
                     border { width: 1; color: search.activeFocus ? popup.theme.accent : "transparent" }
 
@@ -83,7 +81,7 @@ PanelWindow {
                         anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
                         text: "󰸉"
                         color: popup.theme.dim
-                        font { family: popup.theme.font; pixelSize: 16 }
+                        font { family: popup.theme.icons; pixelSize: 16 }
                     }
 
                     TextInput {
@@ -92,7 +90,7 @@ PanelWindow {
                                   verticalCenter: parent.verticalCenter }
                         color: popup.theme.fg
                         selectionColor: popup.theme.accent
-                        font { family: popup.theme.font; pixelSize: 14 }
+                        font { family: popup.theme.font; pixelSize: 16 }
                         clip: true
                         onTextChanged: grid.currentIndex = 0
 
@@ -123,14 +121,14 @@ PanelWindow {
                 Rectangle {
                     implicitWidth: 38
                     implicitHeight: 38
-                    radius: 0
+                    radius: popup.theme.corner
                     color: randomArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
 
                     Text {
                         anchors.centerIn: parent
                         text: "󰒝"
                         color: popup.theme.accent
-                        font { family: popup.theme.font; pixelSize: 16 }
+                        font { family: popup.theme.icons; pixelSize: 16 }
                     }
 
                     MouseArea {
@@ -173,7 +171,7 @@ PanelWindow {
                         id: frame
                         anchors { top: parent.top; left: parent.left; right: parent.right; margins: 4 }
                         height: width * 10 / 16
-                        radius: 0
+                        radius: popup.theme.corner
                         color: popup.theme.surface
                         border {
                             width: cell.active || cell.selected ? 2 : 0
@@ -196,7 +194,7 @@ PanelWindow {
                             color: popup.theme.accent
                             style: Text.Outline
                             styleColor: popup.theme.bg
-                            font { family: popup.theme.font; pixelSize: 16; bold: true }
+                            font { family: popup.theme.icons; pixelSize: 16; bold: true }
                         }
                     }
 
@@ -206,7 +204,7 @@ PanelWindow {
                         text: popup.name(cell.modelData)
                         color: cell.selected ? popup.theme.fg : popup.theme.dim
                         elide: Text.ElideRight
-                        font { family: popup.theme.font; pixelSize: 10 }
+                        font { family: popup.theme.font; pixelSize: 13 }
                     }
 
                     MouseArea {
@@ -227,7 +225,7 @@ PanelWindow {
                         : search.text ? "No matches"
                         : "No images in " + popup.theme.wallpaperDir
                     color: popup.theme.dim
-                    font { family: popup.theme.font; pixelSize: 13 }
+                    font { family: popup.theme.font; pixelSize: 15 }
                 }
             }
 
@@ -235,7 +233,7 @@ PanelWindow {
                 Layout.alignment: Qt.AlignHCenter
                 text: "Click set  ·  Enter set & close  ·  Esc close"
                 color: popup.theme.dim
-                font { family: popup.theme.font; pixelSize: 10 }
+                font { family: popup.theme.font; pixelSize: 13 }
             }
         }
     }

@@ -1,9 +1,6 @@
 //@ pragma UseQApplication
-// Minimal Quickshell bar: start menu + workspaces + Spotify picker + music (visualizer, controls) | clock | tray + notifications + memory + battery + quick access menu
-// Also draws the desktop wallpaper (Wallpaper.qml) and its picker (WallpaperPicker.qml).
+// The desktop shell: the state everything shares, the bar (Bar.qml), its menus and the wallpaper.
 import QtQuick
-import QtQuick.Effects
-import QtQuick.Layouts
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Hyprland
@@ -12,8 +9,7 @@ import Quickshell.Services.Mpris
 import Quickshell.Services.Notifications
 import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
-import Quickshell.Services.SystemTray
-import Quickshell.Widgets
+import Quickshell.Wayland
 
 ShellRoot {
     id: root
@@ -22,25 +18,49 @@ ShellRoot {
     // helpers and bar buttons of modules that aren't installed stay off.
     FileView {
         id: setupFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/dotfiles/modules.json"
+        path: root.configHome + "/dotfiles/modules.json"
         blockLoading: true
     }
-    readonly property var modules: {
-        try { return JSON.parse(setupFile.text()).modules } catch (e) { return [] }
+    readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config"
+    readonly property var setup: {
+        try { return JSON.parse(setupFile.text()) } catch (e) { return {} }
     }
+    readonly property var modules: setup.modules ?? []
+    readonly property bool onDeck: setup.device === "deck"
     function has(module) { return modules.includes(module) }
 
     // Colours come from the wallpaper: `wallcolors` (Dotfiles/scripts) writes them to
     // ~/.local/state/wallcolors/colors.json, which is watched below. Catppuccin is the fallback.
     property var palette: ({})
-    readonly property color bg: palette.bg || "#1e1e2e"
-    readonly property color fg: palette.fg || "#cdd6f4"
-    readonly property color dim: palette.dim || "#6c7086"
-    readonly property color accent: palette.accent || "#89b4fa"
-    readonly property color surface: palette.surface || "#313244"
-    readonly property color surface2: palette.surface2 || "#45475a"
+    readonly property color bg: palette.sheet || "#1e1e2e"          // also the text on the accent colour
+    readonly property color fg: palette.text || "#cdd6f4"
+    readonly property color dim: palette.soft || "#a6adc8"
+    readonly property color accent: palette.accent || "#89b4fa"     // only for: on, a level, selected
     readonly property color red: palette.red || "#f38ba8"
-    readonly property string font: "JetBrainsMono Nerd Font"
+    readonly property color alarm: palette.alarm || "#7d2a3e"
+    readonly property color alarmText: palette.alarmText || "#ffd9e0"
+    readonly property string font: "IBM Plex Sans Condensed"
+    readonly property string icons: "JetBrainsMono Nerd Font"
+
+    // Transparency, from the settings menu. Rows on a see-through menu stay a bit more solid than
+    // the menu itself, so that text on them can be read.
+    function seeThrough(c, percent) { return Qt.alpha(c, 1 - percent / 100) }
+    readonly property int menuTransparency: settings.get("menuTransparency")
+    readonly property int barTransparency: settings.get("barTransparency")
+    readonly property color sheet: seeThrough(bg, menuTransparency)
+    readonly property color surface: seeThrough(palette.row || "#313244", menuTransparency * 0.6)
+    readonly property color surface2: seeThrough(palette.rowHover || "#45475a", menuTransparency * 0.6)
+    readonly property color barSheet: seeThrough(bg, barTransparency)
+    readonly property color barCell: seeThrough(palette.row || "#313244", barTransparency * 0.6)
+
+    // Corners are square unless rounded in the settings menu. Then rows also move in from the edge
+    // of their menu and away from each other.
+    readonly property int radius: settings.get("radius")
+    readonly property int corner: Math.min(radius, 12)
+    readonly property int inset: radius > 0 ? 8 : 0
+    readonly property int gap: radius > 0 ? 4 : 2
+    readonly property int barHeight: onDeck ? 40 : 32
+    readonly property int rowHeight: onDeck ? 60 : 54
 
     readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"
 
@@ -58,10 +78,71 @@ ShellRoot {
         Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/wallcolors", path])
     }
 
+    // ---- Settings (SettingsMenu.qml) ----
+    readonly property Settings settings: Settings {
+        folder: root.configHome + "/dotfiles"
+        device: root.setup.device ?? "desktop"
+        property string scheme
+        property string lights
+        Component.onCompleted: { scheme = get("scheme"); lights = lightState() }
+        function lightState() { return get("mouseLight") + " " + get("keyboardLight") }
+        // wallcolors reads the file, so it runs once that is saved
+        onSaved: {
+            const newScheme = get("scheme") !== scheme, newLights = lightState() !== lights
+            scheme = get("scheme"); lights = lightState()
+            if (newScheme) root.applyColors(root.wallpaper)
+            else if (newLights) Quickshell.execDetached([root.home + "/.local/bin/wallcolors", "--lights"])
+        }
+    }
+    property string settingsSection: "look"
+    readonly property SettingsModel settingsModel: SettingsModel { theme: root }
+    function openSettings(section, screenName) {
+        if (section) settingsSection = section
+        openPopup("settings", screenName)
+    }
+    // `qs -c minimal ipc call settings toggle` (SUPER+comma), `... open sound` for one page
+    IpcHandler {
+        target: "settings"
+        function toggle(): void { root.togglePopup("settings", root.focusedScreen()) }
+        function open(section: string): void { root.openSettings(section, root.focusedScreen()) }
+        function close(): void { root.closePopup() }
+    }
+    function toggleSettings(section) {
+        if (popup === "settings" && settingsSection === section) closePopup()
+        else openSettings(section, focusedScreen())
+    }
+
+    // Turning the screen off and sleeping when nobody is there. Videos and games that ask for it
+    // keep the screen on; playing music keeps the computer awake.
+    function setScreens(on) {
+        Quickshell.execDetached(["hyprctl", "dispatch", 'hl.dsp.dpms({ action = "' + (on ? "on" : "off") + '" })'])
+    }
+    IdleMonitor {
+        enabled: root.settings.get("screenOff") > 0
+        timeout: root.settings.get("screenOff") * 60
+        onIsIdleChanged: root.setScreens(!isIdle)
+    }
+    IdleMonitor {
+        enabled: root.settings.get("sleepAfter") > 0 && !root.musicPlaying
+        timeout: root.settings.get("sleepAfter") * 60
+        onIsIdleChanged: if (isIdle) Quickshell.execDetached(["systemctl", "suspend"])
+    }
+
+    // The Deck's power button (keys.lua), as picked in the settings menu
+    IpcHandler {
+        target: "power"
+        function button(): void {
+            const what = root.settings.get("powerButton")
+            if (what === "ask") root.openPopup("quick", root.focusedScreen())
+            else Quickshell.execDetached(["systemctl", what === "off" ? "poweroff" : "suspend"])
+        }
+    }
+
     // keep the default sink's volume/mute properties live
     PwObjectTracker { objects: [Pipewire.defaultAudioSink] }
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
+    readonly property date now: clock.date
 
     // ---- Memory usage (bar widget) ----
     // MemAvailable is what is actually free for apps (counts reclaimable cache), like `free`'s "available".
@@ -131,8 +212,8 @@ ShellRoot {
         }
     }
 
-    // Which popup is open ("menu", "clipboard", "wallpaper", "tray", "bluetooth", "audio", "media", "keybinds",
-    // "notifications", "screenshot", "quick", "deck", "wifi", "spotify", "lcd" or "") and on which screen.
+    // Which popup is open ("menu", "clipboard", "wallpaper", "tray", "media", "keybinds", "screenshot",
+    // "quick", "settings", "spotify", "lcd" or "") and on which screen.
     // Only one popup is open at a time.
     property string popup: ""
     property string popupScreen: ""
@@ -208,8 +289,8 @@ ShellRoot {
     Process {
         id: steamRadial
         running: root.has("steam-input")
-        // without the on-screen keyboard module, Steam keeps its own keyboard; with the Deck menu
-        // module the Steam button opens the start menu, so it shouldn't open Steam too
+        // without the on-screen keyboard module, Steam keeps its own keyboard; with the Deck
+        // buttons module the Steam button opens the start menu, so it shouldn't open Steam too
         command: [root.home + "/.local/bin/steamradial"].concat(root.has("keyboard") ? [] : ["--no-keyboard"],
                                                                root.has("deck-menu") ? ["--no-steam-focus"] : [])
         stdout: SplitParser {
@@ -237,7 +318,7 @@ ShellRoot {
     function releaseKeys() { if (vkeys.running) vkeys.write("reset\n") }
     // Height a popup can have between the bar and the keyboard
     function popupRoom(screen) {
-        return (screen?.height ?? 660) - 60 - (screen && keyboardScreen === screen.name ? keyboardHeight - 20 : 0)
+        return (screen?.height ?? 660) - barHeight - 24 - (screen && keyboardScreen === screen.name ? keyboardHeight - 20 : 0)
     }
     Process {
         id: vkeys
@@ -257,10 +338,10 @@ ShellRoot {
         function close(): void { root.keyboardScreen = "" }
     }
 
-    // `qs -c minimal ipc call bluetooth toggle`  (opens under the icon on the focused screen), `... power`
+    // `qs -c minimal ipc call bluetooth toggle` (its page in the settings), `... power`
     IpcHandler {
         target: "bluetooth"
-        function toggle(): void { root.togglePopup("bluetooth", root.focusedScreen()) }
+        function toggle(): void { root.toggleSettings("bluetooth") }
         function close(): void { root.closePopup() }
         function power(): void { const a = Bluetooth.defaultAdapter; if (a) a.enabled = !a.enabled }
         // `... bluetooth connect "PRO X 2"`: connect/disconnect a paired device by (part of) its name or address
@@ -284,22 +365,11 @@ ShellRoot {
     }
     readonly property bool musicPlaying: activePlayer?.isPlaying ?? false
 
-    // Visualizer levels from cava (cava.conf), only while music plays
-    property var vizValues: []
-    Process {
-        running: root.musicPlaying
-        command: ["cava", "-p", Quickshell.shellDir + "/cava.conf"]
-        stdout: SplitParser {
-            onRead: line => root.vizValues = line.split(";").filter(v => v !== "").map(Number)
-        }
-        onRunningChanged: if (!running) root.vizValues = []
-    }
-
-    // Desktop background visualizer (BackgroundVisualizer.qml in Wallpaper.qml): its own cava
-    // with more bars and frames (cava-bg.conf), also only while music plays
+    // Desktop background visualizer (BackgroundVisualizer.qml in Wallpaper.qml): levels from cava
+    // (cava-bg.conf), only while music plays
     property var bgVizValues: []
     Process {
-        running: root.musicPlaying
+        running: root.musicPlaying && root.settings.get("visualizer")
         command: ["cava", "-p", Quickshell.shellDir + "/cava-bg.conf"]
         stdout: SplitParser {
             onRead: line => root.bgVizValues = line.split(";").filter(v => v !== "").map(Number)
@@ -329,7 +399,7 @@ ShellRoot {
     }
 
     // Playback on any of the account's devices
-    property bool deckMusicShown: false   // set by DeckMenu
+    property bool deckMusicShown: false   // set by QuickPanel
     readonly property SpotifyRemote spotify: SpotifyRemote {
         theme: root
         active: root.has("spotify") && (root.popup === "spotify" || root.deckMusicShown)
@@ -346,7 +416,7 @@ ShellRoot {
     // `qs -c minimal ipc call audio toggle`
     IpcHandler {
         target: "audio"
-        function toggle(): void { root.togglePopup("audio", root.focusedScreen()) }
+        function toggle(): void { root.toggleSettings("sound") }
         function close(): void { root.closePopup() }
     }
 
@@ -379,7 +449,7 @@ ShellRoot {
         persistenceSupported: true
         onNotification: n => {
             const urgent = n.urgency === NotificationUrgency.Critical
-            const panelOpen = root.popup === "notifications"
+            const panelOpen = root.historyOpen
             // transient = popup only, so there is nothing to do with it when popups are off
             if (n.transient && ((root.dnd && !urgent) || panelOpen)) return
             n.tracked = true
@@ -422,7 +492,21 @@ ShellRoot {
         const min = Math.floor((clock.date - t) / 60000)
         return min < 1 ? "now" : min < 60 ? min + "m" : Qt.formatDateTime(t, min < 720 ? "HH:mm" : "ddd HH:mm")
     }
-    onPopupChanged: if (popup === "notifications") { unread = 0; toastIds = [] }
+    // The history is the first tab of the quick access panel
+    property int panelTab: 1
+    readonly property bool historyOpen: popup === "quick" && panelTab === 0
+    onHistoryOpenChanged: if (historyOpen) { unread = 0; toastIds = [] }
+    // Opens where it was left, but not on the notifications: those have their own button and keys
+    function toggleQuick(screenName) {
+        if (popup === "quick" && popupScreen === screenName) { closePopup(); return }
+        if (panelTab === 0) panelTab = 1
+        openPopup("quick", screenName)
+    }
+    function toggleHistory(screenName) {
+        if (historyOpen && popupScreen === screenName) { closePopup(); return }
+        panelTab = 0
+        openPopup("quick", screenName)
+    }
 
     Process {
         running: true
@@ -433,7 +517,7 @@ ShellRoot {
     // `qs -c minimal ipc call notifications toggle` (SUPER+N), `... dnd` (SUPER+SHIFT+N), `... clearAll`
     IpcHandler {
         target: "notifications"
-        function toggle(): void { root.togglePopup("notifications", root.focusedScreen()) }
+        function toggle(): void { root.toggleHistory(root.focusedScreen()) }
         function close(): void { root.closePopup() }
         function dnd(): string { root.setDnd(!root.dnd); return root.dnd ? "on" : "off" }
         function clearAll(): void { root.clearNotifications() }
@@ -487,7 +571,7 @@ ShellRoot {
         setBrightness(brightness + by)
     }
 
-    // `qs -c minimal ipc call brightness set 60`, `... get`  (the slider is in QuickMenu)
+    // `qs -c minimal ipc call brightness set 60`, `... get`  (the slider is in QuickPanel)
     IpcHandler {
         target: "brightness"
         function set(percent: int): void { root.setBrightness(percent) }
@@ -500,8 +584,8 @@ ShellRoot {
     property string levelScreen: ""        // "" = hidden
     Timer { id: levelTimer; interval: 1500; onTriggered: root.levelScreen = "" }
     function showLevel(kind) {
-        // these menus already show the slider that moves
-        if (popup === "quick" || (popup === "audio" && kind === "volume")) return
+        // these menus already show the level that moves
+        if ((popup === "quick" && panelTab === 1) || (popup === "settings" && settingsSection === (kind === "volume" ? "sound" : "displays"))) return
         levelKind = kind
         levelScreen = focusedScreen()
         levelTimer.restart()
@@ -640,7 +724,7 @@ ShellRoot {
     // it can also stop by itself, or be started elsewhere
     Timer {
         interval: 2000; repeat: true; triggeredOnStart: true
-        running: root.popup === "lcd" || root.popup === "quick"
+        running: ["lcd", "quick", "settings"].includes(root.popup)
         onTriggered: if (!lcdProcess.running && !lcdDebounce.running) root.lcdRun(["status"])
     }
 
@@ -667,52 +751,48 @@ ShellRoot {
         command: ["sh", "-c", "command -v hyprsunset"]
         onExited: code => root.nightLightAvailable = code === 0
     }
-    Process { id: nightLightProcess; command: ["hyprsunset", "-t", "4000"] }
+    Process { id: nightLightProcess; command: ["hyprsunset", "-t", String(root.settings.get("nightWarmth"))] }
+    // A new warmth while it is on: start it again with that
+    Timer { id: nightLightRestart; interval: 400; onTriggered: { root.setNightLight(false); Qt.callLater(root.setNightLight, true) } }
+    readonly property int nightWarmth: settings.get("nightWarmth")
+    onNightWarmthChanged: if (nightLight) nightLightRestart.restart()
 
     // `qs -c minimal ipc call wifi toggle`
     IpcHandler {
         target: "wifi"
-        function toggle(): void { root.togglePopup("wifi", root.focusedScreen()) }
+        function toggle(): void { root.toggleSettings("network") }
         function close(): void { root.closePopup() }
     }
 
     // `qs -c minimal ipc call quick toggle` (SUPER+A)
     IpcHandler {
         target: "quick"
-        function toggle(): void { root.togglePopup("quick", root.focusedScreen()) }
+        function toggle(): void { root.toggleQuick(root.focusedScreen()) }
         function close(): void { root.closePopup() }
     }
 
-    // ---- Game Mode style menu (DeckMenu.qml) ----
+    // ---- Steam Deck buttons ----
     // deckbuttons (Dotfiles/scripts) reports the Deck's "..." and Steam buttons, the bumpers,
     // and the left stick while "..." is held (brightness)
-    signal deckTab(int by)
+    signal panelStep(int by)
     Process {
         id: deckButtons
         running: root.has("deck-menu")
         command: [root.home + "/.local/bin/deckbuttons"]
         stdout: SplitParser {
             onRead: line => {
-                if (line === "quick") root.toggleDeck()
-                else if (line === "steam") root.togglePopup("menu", root.focusedScreen())
-                else if (line === "brighter") root.stepBrightness(3)
-                else if (line === "dimmer") root.stepBrightness(-3)
-                else if (line === "l1") root.deckTab(-1)
-                else if (line === "r1") root.deckTab(1)
+                if (line === "quick") root.toggleQuick(root.focusedScreen())
+                else if (line === "steam" && root.settings.get("steamButton")) root.togglePopup("menu", root.focusedScreen())
+                else if (line === "brighter") root.stepBrightness(root.settings.get("stickStep"))
+                else if (line === "dimmer") root.stepBrightness(-root.settings.get("stickStep"))
+                else if (line === "l1") root.panelStep(-1)
+                else if (line === "r1") root.panelStep(1)
             }
         }
         stderr: SplitParser { onRead: line => console.log(line) }
         onExited: deckButtonsRestart.start()
     }
     Timer { id: deckButtonsRestart; interval: 5000; onTriggered: deckButtons.running = true }
-    function toggleDeck() { if (has("deck-menu")) togglePopup("deck", focusedScreen()) }
-
-    // `qs -c minimal ipc call deck toggle` (SUPER+SHIFT+A)
-    IpcHandler {
-        target: "deck"
-        function toggle(): void { root.toggleDeck() }
-        function close(): void { root.closePopup() }
-    }
 
     // `qs -c minimal ipc call screenshot toggle` (SUPER+SHIFT+S)
     IpcHandler {
@@ -749,7 +829,7 @@ ShellRoot {
             theme: root
             path: root.wallpaper
             vizValues: root.bgVizValues
-            vizActive: root.musicPlaying
+            vizActive: root.musicPlaying && root.settings.get("visualizer")
           }
 
           WallpaperPicker {
@@ -787,14 +867,6 @@ ShellRoot {
             onCloseRequested: root.closePopup()
           }
 
-          BluetoothMenu {
-            theme: root
-            bar: barWindow
-            button: quickButton
-            visible: root.popup === "bluetooth" && root.popupScreen === perScreen.modelData.name
-            onCloseRequested: root.closePopup()
-          }
-
           RadialMenu {
             screen: perScreen.modelData
             theme: root
@@ -814,9 +886,10 @@ ShellRoot {
           }
 
           MediaPanel {
+            screen: perScreen.modelData
             theme: root
             bar: barWindow
-            button: mediaRow
+            button: barWindow.songCell
             visible: root.popup === "media" && root.popupScreen === perScreen.modelData.name
             onCloseRequested: root.closePopup()
           }
@@ -825,16 +898,8 @@ ShellRoot {
             screen: perScreen.modelData
             theme: root
             bar: barWindow
-            button: spotifyRow
+            button: barWindow.songCell
             visible: root.popup === "spotify" && root.popupScreen === perScreen.modelData.name
-            onCloseRequested: root.closePopup()
-          }
-
-          AudioMenu {
-            theme: root
-            bar: barWindow
-            button: quickButton
-            visible: root.popup === "audio" && root.popupScreen === perScreen.modelData.name
             onCloseRequested: root.closePopup()
           }
 
@@ -852,44 +917,25 @@ ShellRoot {
             visible: root.levelScreen === perScreen.modelData.name
           }
 
-          NotificationPanel {
-            screen: perScreen.modelData
-            theme: root
-            bar: barWindow
-            button: bellButton
-            notifications: root.notifications
-            visible: root.popup === "notifications" && root.popupScreen === perScreen.modelData.name
-            onCloseRequested: root.closePopup()
-          }
-
-          WifiMenu {
-            screen: perScreen.modelData
-            theme: root
-            bar: barWindow
-            button: quickButton
-            visible: root.popup === "wifi" && root.popupScreen === perScreen.modelData.name
-            onCloseRequested: root.closePopup()
-          }
-
-          QuickMenu {
+          QuickPanel {
+            id: quickPanel
             screen: perScreen.modelData
             theme: root
             bar: barWindow
             visible: root.popup === "quick" && root.popupScreen === perScreen.modelData.name
             onCloseRequested: root.closePopup()
+            Connections {
+                target: root
+                function onPanelStep(by) { quickPanel.stepTab(by) }
+            }
           }
 
-          DeckMenu {
-            id: deckMenu
+          SettingsMenu {
             screen: perScreen.modelData
             theme: root
             bar: barWindow
-            visible: root.popup === "deck" && root.popupScreen === perScreen.modelData.name
+            visible: root.popup === "settings" && root.popupScreen === perScreen.modelData.name
             onCloseRequested: root.closePopup()
-            Connections {
-                target: root
-                function onDeckTab(by) { deckMenu.stepTab(by) }
-            }
           }
 
           ScreenshotMenu {
@@ -900,324 +946,11 @@ ShellRoot {
             onCloseRequested: root.closePopup()
           }
 
-          PanelWindow {
+          Bar {
             id: barWindow
-            readonly property var modelData: perScreen.modelData
-            readonly property var keyboard: keyboardWindow   // for the popups' focus grabs
-            screen: modelData
-
-            anchors { top: true; left: true; right: true }
-            implicitHeight: 28
-            color: root.bg
-
-            // Start button
-            Rectangle {
-                id: startButton
-                readonly property bool open: root.popup === "menu" && root.popupScreen === barWindow.modelData.name
-                anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
-                width: 26; height: 22; radius: 0
-                color: open ? root.accent : startArea.containsMouse ? root.surface : "transparent"
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "󰣇"
-                    color: startButton.open ? root.bg : root.accent
-                    font { family: root.font; pixelSize: 15 }
-                }
-
-                MouseArea {
-                    id: startArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: root.togglePopup("menu", barWindow.modelData.name)
-                }
-            }
-
-            // Workspaces on this bar's monitor, with the one it is showing highlighted
-            Row {
-                id: workspaceRow
-                anchors { left: startButton.right; leftMargin: 8; verticalCenter: parent.verticalCenter }
-                spacing: 4
-
-                Repeater {
-                    model: Hyprland.workspaces
-
-                    Rectangle {
-                        required property HyprlandWorkspace modelData
-                        visible: modelData.id > 0   // hide special workspaces
-                            && modelData.monitor?.name === barWindow.modelData.name
-                        width: modelData.active ? 28 : 18
-                        height: 18
-                        radius: 0
-                        color: modelData.active ? root.accent : root.surface
-                        Behavior on width { NumberAnimation { duration: 150 } }
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: modelData.id
-                            color: modelData.active ? root.bg : root.fg
-                            font { family: root.font; pixelSize: 11; bold: true }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: modelData.activate()
-                        }
-                    }
-                }
-            }
-
-            // Spotify: pick something to play, plus a play button while no player is open
-            Row {
-                id: spotifyRow
-                visible: root.has("spotify")
-                readonly property bool open: root.popup === "spotify" && root.popupScreen === barWindow.modelData.name
-                anchors { left: workspaceRow.right; leftMargin: 14; verticalCenter: parent.verticalCenter }
-                spacing: 10
-
-                Text {
-                    text: "󰓇"
-                    color: spotifyRow.open || spotifyArea.containsMouse ? root.accent : root.fg
-                    font { family: root.font; pixelSize: 15 }
-                    MouseArea {
-                        id: spotifyArea
-                        anchors { fill: parent; margins: -4 }
-                        hoverEnabled: true
-                        onClicked: root.togglePopup("spotify", barWindow.modelData.name)
-                    }
-                }
-                Text {
-                    visible: !root.activePlayer
-                    text: "󰐊"
-                    color: resumeArea.containsMouse ? root.accent : root.fg
-                    font { family: root.font; pixelSize: 15 }
-                    MouseArea {
-                        id: resumeArea
-                        anchors { fill: parent; margins: -4 }
-                        hoverEnabled: true
-                        onClicked: root.playSpotify(["resume"])
-                    }
-                }
-            }
-
-            // Music: visualizer + title (click: media panel) + previous / play-pause / next
-            Row {
-                id: mediaRow
-                readonly property var player: root.activePlayer
-                readonly property bool open: root.popup === "media" && root.popupScreen === barWindow.modelData.name
-                visible: !!player
-                anchors { left: spotifyRow.visible ? spotifyRow.right : workspaceRow.right; leftMargin: spotifyRow.visible ? 10 : 14; verticalCenter: parent.verticalCenter }
-                spacing: 8
-
-                // room up to the clock, so a long title never runs into it
-                readonly property real titleRoom: clockText.x - x - viz.width - controls.width - spacing * 2 - 16
-
-                Visualizer {
-                    id: viz
-                    anchors.verticalCenter: parent.verticalCenter
-                    values: root.vizValues
-                    color: root.accent
-                    opacity: root.musicPlaying ? 1 : 0.4
-                }
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(0, Math.min(implicitWidth, 240, mediaRow.titleRoom))
-                    visible: width > 30
-                    text: {
-                        const p = mediaRow.player
-                        if (!p) return ""
-                        const t = p.trackTitle || p.identity
-                        return p.trackArtist ? t + " · " + p.trackArtist : t
-                    }
-                    elide: Text.ElideRight
-                    color: mediaRow.open || titleArea.containsMouse ? root.accent : root.fg
-                    font { family: root.font; pixelSize: 12 }
-
-                    MouseArea {
-                        id: titleArea
-                        anchors { fill: parent; margins: -4 }
-                        hoverEnabled: true
-                        onClicked: root.togglePopup("media", barWindow.modelData.name)
-                    }
-                }
-
-                Row {
-                    id: controls
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 10
-
-                    Repeater {
-                        model: [
-                            { icon: "󰒮", act: "previous", can: "canGoPrevious" },
-                            { icon: "play", act: "togglePlaying", can: "canTogglePlaying" },
-                            { icon: "󰒭", act: "next", can: "canGoNext" },
-                        ]
-
-                        Text {
-                            required property var modelData
-                            readonly property bool can: mediaRow.player?.[modelData.can] ?? false
-                            text: modelData.icon !== "play" ? modelData.icon
-                                  : root.musicPlaying ? "󰏤" : "󰐊"
-                            color: !can ? root.dim : ctlArea.containsMouse ? root.accent : root.fg
-                            font { family: root.font; pixelSize: 15 }
-
-                            MouseArea {
-                                id: ctlArea
-                                anchors { fill: parent; margins: -4 }
-                                hoverEnabled: true
-                                enabled: parent.can
-                                onClicked: mediaRow.player[parent.modelData.act]()
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Clock
-            Text {
-                id: clockText
-                anchors.centerIn: parent
-                text: Qt.formatDateTime(clock.date, "ddd d MMM  HH:mm")
-                color: root.fg
-                font { family: root.font; pixelSize: 13; bold: true }
-            }
-
-            // Status
-            RowLayout {
-                anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                spacing: 14
-
-                // System tray (Discord, Steam, ...): left click activates, right click opens its menu,
-                // middle click secondary-activates, scroll is passed to the app
-                Row {
-                    visible: SystemTray.items.values.length > 0
-                    spacing: 6
-
-                    Repeater {
-                        model: SystemTray.items
-
-                        Rectangle {
-                            id: trayItem
-                            required property SystemTrayItem modelData
-                            width: 22; height: 22; radius: 0
-                            color: trayArea.containsMouse ? root.surface : "transparent"
-
-                            IconImage {
-                                anchors.centerIn: parent
-                                implicitSize: 16
-                                // some apps (Discord/Electron) send "name?path=/dir" instead of a theme icon
-                                source: {
-                                    let icon = trayItem.modelData.icon
-                                    if (icon.includes("?path=")) {
-                                        const [name, path] = icon.split("?path=")
-                                        icon = "file://" + path + "/" + name.slice(name.lastIndexOf("/") + 1)
-                                    }
-                                    return icon
-                                }
-                                // symbolic icons (Deskflow) are one dark colour meant to be tinted by the
-                                // panel: paint them in the text colour or they vanish on the bar
-                                layer.enabled: /-symbolic($|\?)/.test(trayItem.modelData.icon)
-                                layer.effect: MultiEffect {
-                                    brightness: 1
-                                    colorization: 1
-                                    colorizationColor: root.fg
-                                }
-                            }
-
-                            function showMenu() {
-                                const p = trayItem.mapToItem(null, 0, 0)
-                                root.toggleTrayMenu(trayItem.modelData, barWindow.modelData.name, p.x, trayItem.width)
-                            }
-
-                            MouseArea {
-                                id: trayArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                                onClicked: mouse => {
-                                    const item = trayItem.modelData
-                                    if (mouse.button === Qt.RightButton
-                                        || (mouse.button === Qt.LeftButton && item.onlyMenu)) {
-                                        if (item.hasMenu) trayItem.showMenu()
-                                    } else if (mouse.button === Qt.LeftButton) {
-                                        item.activate()
-                                    } else {
-                                        item.secondaryActivate()
-                                    }
-                                }
-                                onWheel: wheel => trayItem.modelData.scroll(wheel.angleDelta.y / 120, false)
-                            }
-                        }
-                    }
-                }
-
-                // Notifications: click opens the history, right click toggles do not disturb
-                Text {
-                    id: bellButton
-                    readonly property bool open: root.popup === "notifications" && root.popupScreen === barWindow.modelData.name
-                    text: (root.dnd ? "󰂛" : "󰂚") + (root.unread ? " " + root.unread : "")
-                    color: open || bellArea.containsMouse || (root.unread && !root.dnd) ? root.accent
-                           : root.dnd ? root.dim : root.fg
-                    font { family: root.font; pixelSize: 14 }
-
-                    MouseArea {
-                        id: bellArea
-                        anchors { fill: parent; margins: -4 }
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: mouse => {
-                            if (mouse.button === Qt.RightButton) root.setDnd(!root.dnd)
-                            else root.togglePopup("notifications", barWindow.modelData.name)
-                        }
-                    }
-                }
-
-                // Memory: used / installed RAM in GiB. MemTotal is a bit under the installed amount
-                // (firmware/GPU reserve), so it is rounded up to an even GiB (14.5 -> 16).
-                // Used is padded to a fixed width so the widget never changes size (monospace font).
-                Text {
-                    readonly property int pct: root.memTotal > 0 ? Math.round(root.memUsed / root.memTotal * 100) : 0
-                    readonly property int installed: Math.ceil(root.memTotal / 1048576 / 2) * 2
-                    visible: root.memTotal > 0
-                    text: "󰍛 " + (root.memUsed / 1048576).toFixed(1).padStart(String(installed).length + 2)
-                          + "/" + installed + "G"
-                    color: pct >= 90 ? root.red : root.fg
-                    font { family: root.font; pixelSize: 13 }
-                }
-
-                Text {
-                    readonly property var bat: UPower.displayDevice
-                    readonly property int pct: Math.round(bat.percentage * 100)
-                    // Plugged in = not on battery. UPower.onBattery also covers the Deck's
-                    // "pending charge" / "not charging" states near full, which state alone misses.
-                    // Hidden on desktops (no laptop battery).
-                    readonly property bool charging: !UPower.onBattery
-                                                     || bat.state === UPowerDeviceState.Charging
-                                                     || bat.state === UPowerDeviceState.PendingCharge
-                                                     || bat.state === UPowerDeviceState.FullyCharged
-                    visible: bat.isLaptopBattery
-                    text: (charging ? "󰂄 " : pct > 60 ? "󰁹 " : pct > 20 ? "󰁾 " : "󰂃 ") + pct + "%"
-                    color: !charging && pct <= 20 ? root.red : root.fg
-                    font { family: root.font; pixelSize: 13 }
-                }
-
-                // Quick access menu (also has Bluetooth, volume, brightness and the wallpaper picker)
-                Text {
-                    id: quickButton
-                    readonly property bool open: root.popup === "quick" && root.popupScreen === barWindow.modelData.name
-                    text: "󰘮"
-                    color: open || quickArea.containsMouse ? root.accent : root.fg
-                    font { family: root.font; pixelSize: 15 }
-
-                    MouseArea {
-                        id: quickArea
-                        anchors { fill: parent; margins: -6 }
-                        hoverEnabled: true
-                        onClicked: root.togglePopup("quick", barWindow.modelData.name)
-                    }
-                }
-            }
+            screen: perScreen.modelData
+            theme: root
+            keyboard: keyboardWindow
           }
         }
     }

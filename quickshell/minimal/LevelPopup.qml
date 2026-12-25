@@ -16,50 +16,47 @@ PanelWindow {
     readonly property int percent: volume ? theme.volume : theme.brightness
 
     anchors { top: true }
-    margins { top: 6 }
+    margins { top: 0 }
     exclusiveZone: 0                    // stay below the bar
     color: "transparent"
-    implicitWidth: 260
-    implicitHeight: 44
+    implicitWidth: theme.onDeck ? 310 : 360   // the Deck: just fits next to the quick access panel
+    implicitHeight: 56
     mask: Region {}
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "quickshell-level"
 
-    Rectangle {
+    // The same look as the levels in the menus (LevelRow)
+    Fill {
         anchors.fill: parent
-        radius: 0
-        color: popup.theme.bg
-        border { width: 2; color: popup.theme.surface2 }
-
-        Text {
-            id: icon
-            anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
-            width: 22
-            text: !popup.volume ? popup.theme.brightnessIcon : popup.muted ? "󰝟" : "󰕾"
-            color: popup.muted ? popup.theme.red : popup.theme.fg
-            font { family: popup.theme.font; pixelSize: 18 }
-        }
-        // Same look as the bar in LevelSlider, without its handle
-        Rectangle {
-            anchors { left: icon.right; leftMargin: 8; right: label.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
-            height: 6; radius: 0
-            color: popup.theme.surface
-            Rectangle {
-                width: parent.width * Math.max(0, Math.min(1, popup.percent / 100))
-                height: parent.height; radius: 0
-                color: popup.muted ? popup.theme.dim : popup.theme.accent
+        theme: popup.theme
+        color: popup.theme.sheet
+        topLeftRadius: 0
+        topRightRadius: 0
+        value: popup.percent / 100
+        muted: popup.muted
+        face: Item {
+            readonly property color ink: parent?.ink ?? "white"
+            Glyph {
+                id: icon
+                anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+                theme: popup.theme
+                text: !popup.volume ? popup.theme.brightnessIcon : popup.muted ? "󰝟" : "󰕾"
+                color: parent.ink
             }
-        }
-        Text {
-            id: label
-            anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
-            width: 40
-            horizontalAlignment: Text.AlignRight
-            text: popup.percent + "%"
-            color: popup.muted ? popup.theme.dim : popup.theme.fg
-            font { family: popup.theme.font; pixelSize: 13 }
+            Text {
+                anchors { left: icon.right; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                text: !popup.volume ? "Brightness" : popup.muted ? "Volume (muted)" : "Volume"
+                color: parent.ink
+                font { family: popup.theme.font; pixelSize: 16; weight: Font.DemiBold }
+            }
+            Text {
+                anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
+                text: popup.percent + "%"
+                color: parent.ink
+                font { family: popup.theme.font; pixelSize: 19; weight: Font.DemiBold; features: ({ tnum: 1 }) }
+            }
         }
     }
 }

@@ -14,16 +14,17 @@ Rectangle {
     required property var theme
     required property var notif           // a Quickshell Notification
     property int bodyLines: 4
-    property color buttonColor: theme.bg
+    readonly property color ink: critical ? theme.alarmText : theme.fg
+    readonly property color softInk: critical ? theme.alarmText : theme.dim
     readonly property bool hovered: hover.hovered
     readonly property bool critical: notif?.urgency === NotificationUrgency.Critical
     readonly property var defaultAction: notif?.actions.find(a => a.identifier === "default") ?? null
     readonly property var buttons: notif?.actions.filter(a => a.identifier !== "default" && a.text) ?? []
     signal clicked()
 
-    implicitHeight: layout.implicitHeight + 20
-    radius: 0
-    color: hovered ? theme.surface2 : theme.surface
+    implicitHeight: layout.implicitHeight + 28
+    radius: theme.corner
+    color: critical ? theme.alarm : hovered ? theme.surface2 : theme.surface
 
     HoverHandler { id: hover }
 
@@ -49,17 +50,9 @@ Rectangle {
         }
     }
 
-    // Marks urgent notifications
-    Rectangle {
-        visible: card.critical
-        anchors { left: parent.left; top: parent.top; bottom: parent.bottom; margins: 6 }
-        width: 3; radius: 0
-        color: card.theme.red
-    }
-
     RowLayout {
         id: layout
-        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10; leftMargin: 14 }
+        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14; leftMargin: 16; rightMargin: 16 }
         spacing: 12
 
         // Picture sent with the notification, else the app's icon, else a bell
@@ -74,7 +67,7 @@ Rectangle {
             ClippingRectangle {
                 anchors.fill: parent
                 visible: iconBox.picture !== ""
-                radius: 0
+                radius: card.theme.corner
                 color: "transparent"
                 Image {
                     anchors.fill: parent
@@ -94,8 +87,8 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: iconBox.picture === "" && iconBox.icon === ""
                 text: "󰂚"
-                color: card.critical ? card.theme.red : card.theme.accent
-                font { family: card.theme.font; pixelSize: 24 }
+                color: card.ink
+                font { family: card.theme.icons; pixelSize: 24 }
             }
         }
 
@@ -111,19 +104,19 @@ Rectangle {
                     Layout.fillWidth: true
                     text: card.notif?.appName || "Notification"
                     textFormat: Text.PlainText
-                    color: card.theme.dim
+                    color: card.softInk
                     elide: Text.ElideRight
-                    font { family: card.theme.font; pixelSize: 10; bold: true }
+                    font { family: card.theme.font; pixelSize: 14 }
                 }
                 Text {
                     text: card.theme.notificationTime(card.notif)
-                    color: card.theme.dim
-                    font { family: card.theme.font; pixelSize: 10 }
+                    color: card.softInk
+                    font { family: card.theme.font; pixelSize: 14 }
                 }
                 Text {
                     text: "󰅖"
-                    color: closeArea.containsMouse ? card.theme.red : card.theme.dim
-                    font { family: card.theme.font; pixelSize: 14 }
+                    color: closeArea.containsMouse ? card.ink : card.softInk
+                    font { family: card.theme.icons; pixelSize: 16 }
                     MouseArea {
                         id: closeArea
                         anchors { fill: parent; margins: -8 }
@@ -138,11 +131,11 @@ Rectangle {
                 visible: text !== ""
                 text: card.notif?.summary ?? ""
                 textFormat: Text.PlainText
-                color: card.theme.fg
+                color: card.ink
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                font { family: card.theme.font; pixelSize: 13; bold: true }
+                font { family: card.theme.font; pixelSize: 17; weight: Font.DemiBold }
             }
 
             Text {
@@ -150,12 +143,12 @@ Rectangle {
                 visible: text !== ""
                 text: card.bodyText(card.notif?.body)
                 textFormat: Text.StyledText
-                color: card.theme.fg
-                linkColor: card.theme.accent
+                color: card.ink
+                linkColor: card.ink
                 wrapMode: Text.Wrap
                 maximumLineCount: card.bodyLines
                 elide: Text.ElideRight
-                font { family: card.theme.font; pixelSize: 12 }
+                font { family: card.theme.font; pixelSize: 15 }
             }
 
             Flow {
@@ -171,9 +164,9 @@ Rectangle {
                         id: button
                         required property var modelData
                         width: Math.min(label.implicitWidth + 24, parent.width)
-                        height: 28
-                        radius: 0
-                        color: buttonArea.containsMouse ? card.theme.accent : card.buttonColor
+                        height: 34
+                        radius: card.theme.corner
+                        color: buttonArea.containsMouse ? card.theme.accent : card.theme.bg
 
                         Text {
                             id: label
@@ -182,7 +175,7 @@ Rectangle {
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: buttonArea.containsMouse ? card.theme.bg : card.theme.fg
-                            font { family: card.theme.font; pixelSize: 11 }
+                            font { family: card.theme.font; pixelSize: 15; weight: Font.DemiBold }
                         }
                         MouseArea {
                             id: buttonArea

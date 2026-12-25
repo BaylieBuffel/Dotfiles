@@ -17,6 +17,7 @@ usage: ./install.sh [options]     without options: pick in the menu
   --yes                   last choice (or the device's defaults), no menu
   --dry-run               show what would be installed, change nothing
   --list                  list the modules
+  --json                  the same as JSON, with the current choice (for Quickshell's settings menu)
 EOF
 }
 
@@ -56,7 +57,7 @@ if [[ ! -f "$SAVED" && "$(readlink "$CFG/hypr/hyprland.lua" 2>/dev/null)" =~ /(D
     WERE_ON=("${MODULES[@]}")
 fi
 
-DEVICE="" PICK="" PICKED=no YES=no DRY=no
+DEVICE="" PICK="" PICKED=no YES=no DRY=no JSON=no
 while (($#)); do
     case "$1" in
         --device)  DEVICE="${2:-}"; [[ "$DEVICE" == desktop || "$DEVICE" == deck ]] || { usage >&2; exit 2; }; shift ;;
@@ -66,6 +67,7 @@ while (($#)); do
         --list)
             for m in "${MODULES[@]}"; do printf '%-20s %-14s %s\n' "$m" "${DEVICES_OF[$m]}" "${DESC_OF[$m]}"; done
             exit ;;
+        --json)    JSON=yes ;;
         -h|--help) usage; exit ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -87,6 +89,21 @@ elif [[ "$DEVICE" == "$SAVED_DEVICE" ]]; then
     SELECTED=("${SAVED_MODULES[@]}")
 else
     mapfile -t SELECTED < <(defaults "$DEVICE")
+fi
+
+if [[ "$JSON" == yes ]]; then
+    for m in "${MODULES[@]}"; do
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$m" "${GROUP_OF[$m]}" "${TITLE_OF[$m]}" "${DESC_OF[$m]}" \
+            "${DEVICES_OF[$m]}" "${CONFLICTS_OF[$m]}"
+    done | python3 -c '
+import json, sys
+modules = []
+for line in sys.stdin:
+    name, group, title, desc, devices, conflicts = line.rstrip("\n").split("\t")
+    modules.append({"name": name, "group": group, "title": title, "desc": desc, "devices": devices.split(),
+                    "conflicts": conflicts.split(), "on": name in sys.argv[2:]})
+print(json.dumps({"device": sys.argv[1], "modules": modules}))' "$DEVICE" "${SELECTED[@]}"
+    exit
 fi
 
 if [[ "$PICKED" == no && "$YES" == no ]]; then
@@ -114,12 +131,14 @@ selected() { contains "$1" "${SELECTED[@]}"; }
 
 # ---------- packages (only the missing ones get installed) ----------
 NEED=(kitty brightnessctl playerctl wireplumber upower python
-      grim slurp wl-clipboard cliphist ttf-jetbrains-mono-nerd
+      grim slurp wl-clipboard cliphist ttf-jetbrains-mono-nerd ttf-ibm-plex
       matugen cava bluez bluez-utils python-gobject
       # screenshots (scripts/screenshot)
       libnotify satty jq xdg-user-dirs
       # quick access menu: Wi-Fi, power mode, night light
       networkmanager power-profiles-daemon hyprsunset
+      # settings menu: looks for package updates (checkupdates)
+      pacman-contrib
       # dark theme for apps
       xdg-desktop-portal-gtk adw-gtk-theme papirus-icon-theme bibata-cursor-theme)
 # Quickshell: the repo package, unless the AUR quickshell-git is installed instead
@@ -248,4 +267,4 @@ if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
     say "Started Quickshell"
 fi
 
-say "Done. SUPER+Return terminal, SUPER+R launcher, SUPER+Q close, SUPER+A quick access, SUPER+/ all keybinds. Packages of modules you turned off stay installed; autostart changes apply at the next login."
+say "Done. SUPER+Return terminal, SUPER+R launcher, SUPER+Q close, SUPER+A quick access, SUPER+comma settings, SUPER+/ all keybinds. Packages of modules you turned off stay installed; autostart changes apply at the next login."

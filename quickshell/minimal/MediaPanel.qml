@@ -1,21 +1,21 @@
-// Media panel under the bar's music controls (MPRIS: Spotify, browsers, mpv, …).
-//   album art, title / artist / album
-//   seek bar           drag or click to jump (players that support seeking)
+// What is playing, under the song on the bar (MPRIS: Spotify, browsers, mpv, …).
+//   seek row           drag or click to jump (players that support seeking)
 //   controls           shuffle, previous, play/pause, next, loop
-//   player chips       switch which player the bar controls (when more than one is running)
+//   other players      switch which player the bar controls (when more than one is running)
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Services.Mpris
 import Quickshell.Wayland
+import Quickshell.Widgets
 
 PanelWindow {
     id: popup
 
     required property var theme   // the ShellRoot: colours/font, and activePlayer
     required property var bar
-    required property Item button // the bar's music controls (left edge lines up with them)
+    required property Item button // the bar's song (left edge lines up with it)
     signal closeRequested()
 
     readonly property var player: theme.activePlayer
@@ -23,15 +23,15 @@ PanelWindow {
     // Layer-shell panel pinned top-left under the button (PopupWindows don't get clicks here)
     anchors { top: true; left: true }
     margins {
-        top: 6
+        top: 0
         left: {
             button.x; button.width; button.parent.x; bar.width
-            return Math.max(6, button.mapToItem(null, 0, 0).x)
+            return Math.max(0, Math.min(bar.width - implicitWidth, button.mapToItem(null, 0, 0).x))
         }
     }
     exclusiveZone: 0
-    implicitWidth: 340
-    implicitHeight: content.implicitHeight + 24
+    implicitWidth: 520
+    implicitHeight: content.implicitHeight + theme.inset
     color: "transparent"
 
     WlrLayershell.layer: WlrLayer.Overlay
@@ -70,197 +70,119 @@ PanelWindow {
         Keys.onRightPressed: popup.player?.next()
     }
 
-    component IconButton: Text {
-        id: btn
-        property bool active: false
-        property bool enabledState: true
-        signal clicked()
-        color: !enabledState ? popup.theme.surface2
-               : active || btnArea.containsMouse ? popup.theme.accent : popup.theme.fg
-        font { family: popup.theme.font; pixelSize: 18 }
-        MouseArea {
-            id: btnArea
-            anchors { fill: parent; margins: -6 }
-            hoverEnabled: true
-            enabled: btn.enabledState
-            onClicked: btn.clicked()
-        }
+    component PlayButton: MenuRow {
+        property string icon
+        property int size: 26
+        menu: rows
+        Layout.preferredWidth: 1        // equal widths
+        implicitHeight: 64
+        opacity: enabled ? 1 : 0.4
+        Glyph { anchors.centerIn: parent; theme: popup.theme; text: parent.icon; size: parent.size; color: parent.ink }
+    }
+    component Label: Text {
+        Layout.fillWidth: true
+        visible: text !== ""
+        color: popup.theme.fg
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        font { family: popup.theme.font; pixelSize: 16 }
+    }
+    // For the MenuRows: they aren't moved through with keys here
+    QtObject {
+        id: rows
+        readonly property var theme: popup.theme
+        readonly property Item current: null
+        readonly property bool wheelAdjusts: true
     }
 
-    Rectangle {
+    Sheet {
         anchors.fill: parent
-        radius: 0
-        color: popup.theme.bg
-        border { width: 2; color: popup.theme.surface }
+        theme: popup.theme
 
         ColumnLayout {
             id: content
-            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
-            spacing: 10
+            anchors { left: parent.left; right: parent.right; top: parent.top
+                      leftMargin: popup.theme.inset; rightMargin: popup.theme.inset; topMargin: popup.theme.inset }
+            spacing: popup.theme.gap
 
-            Text {
-                visible: !popup.player
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: "Nothing playing"
-                color: popup.theme.dim
-                font { family: popup.theme.font; pixelSize: 12 }
-            }
+            Label { visible: !popup.player; Layout.margins: 18; text: "Nothing playing"; font { pixelSize: 24; weight: Font.DemiBold } }
 
-            // Art + track info
             RowLayout {
                 visible: !!popup.player
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: 20
 
-                Rectangle {
-                    implicitWidth: 72; implicitHeight: 72; radius: 0
+                ClippingRectangle {
+                    implicitWidth: 200; implicitHeight: 200
+                    radius: popup.theme.corner
                     color: popup.theme.surface
-                    clip: true
 
-                    Text {
-                        anchors.centerIn: parent
-                        visible: art.status !== Image.Ready
-                        text: "󰎆"
-                        color: popup.theme.dim
-                        font { family: popup.theme.font; pixelSize: 28 }
-                    }
+                    Glyph { anchors.centerIn: parent; visible: art.status !== Image.Ready; theme: popup.theme; text: "󰎆"; size: 64; color: popup.theme.dim }
                     Image {
                         id: art
                         anchors.fill: parent
                         source: popup.player?.trackArtUrl ?? ""
                         fillMode: Image.PreserveAspectCrop
+                        clip: true
                         asynchronous: true
-                        sourceSize { width: 144; height: 144 }
+                        sourceSize { width: 400; height: 400 }
                     }
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    Layout.fillHeight: true
+                    Layout.topMargin: 12; Layout.bottomMargin: 10; Layout.rightMargin: 16
+                    spacing: 4
 
-                    Text {
-                        Layout.fillWidth: true
+                    Label {
                         text: popup.player?.trackTitle || "Unknown title"
-                        color: popup.theme.fg
-                        elide: Text.ElideRight
-                        font { family: popup.theme.font; pixelSize: 13; bold: true }
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        lineHeight: 0.95
+                        font { pixelSize: 32; weight: Font.DemiBold }
                     }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        text: popup.player?.trackArtist ?? ""
-                        color: popup.theme.accent
-                        elide: Text.ElideRight
-                        font { family: popup.theme.font; pixelSize: 12 }
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        text: popup.player?.trackAlbum ?? ""
-                        color: popup.theme.dim
-                        elide: Text.ElideRight
-                        font { family: popup.theme.font; pixelSize: 11 }
-                    }
-                    Text {
-                        text: popup.player?.identity ?? ""
-                        color: popup.theme.dim
-                        font { family: popup.theme.font; pixelSize: 10 }
-                    }
+                    Label { text: popup.player?.trackArtist ?? ""; font.pixelSize: 18 }
+                    Label { text: popup.player?.trackAlbum ?? ""; color: popup.theme.dim }
+                    Item { Layout.fillHeight: true }
+                    Label { text: popup.player?.identity ?? ""; color: popup.theme.dim }
                 }
             }
 
-            // Seek bar
-            ColumnLayout {
+            LevelRow {
+                menu: rows
+                readonly property real length: popup.player?.length || 1
                 visible: !!popup.player && popup.player.lengthSupported && popup.player.length > 0
-                Layout.fillWidth: true
-                spacing: 4
-
-                Item {
-                    id: seek
-                    Layout.fillWidth: true
-                    implicitHeight: 14
-                    readonly property real frac: popup.player && popup.player.length > 0
-                        ? Math.max(0, Math.min(1, popup.player.position / popup.player.length)) : 0
-
-                    Rectangle {
-                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-                        height: 4; radius: 0
-                        color: popup.theme.surface
-                        Rectangle {
-                            width: parent.width * seek.frac
-                            height: parent.height; radius: 0
-                            color: popup.theme.accent
-                        }
-                    }
-                    Rectangle {
-                        visible: popup.player?.canSeek ?? false
-                        width: 12; height: 12; radius: 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: (seek.width - width) * seek.frac
-                        color: popup.theme.fg
-                    }
-                    MouseArea {
-                        anchors { fill: parent; topMargin: -6; bottomMargin: -6 }
-                        enabled: popup.player?.canSeek ?? false
-                        function set(x) {
-                            popup.player.position = popup.player.length * Math.max(0, Math.min(1, x / seek.width))
-                        }
-                        onPressed: mouse => set(mouse.x)
-                        onPositionChanged: mouse => { if (pressed) set(mouse.x) }
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Text {
-                        text: popup.time(popup.player?.position ?? 0)
-                        color: popup.theme.dim
-                        font { family: popup.theme.font; pixelSize: 10 }
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        text: popup.time(popup.player?.length ?? 0)
-                        color: popup.theme.dim
-                        font { family: popup.theme.font; pixelSize: 10 }
-                    }
-                }
+                enabled: popup.player?.canSeek ?? false
+                title: popup.time(popup.player?.position ?? 0)
+                valueText: popup.time(length)
+                value: (popup.player?.position ?? 0) / length
+                step: 10 / length
+                onMoved: v => popup.player.position = v * length
             }
 
-            // Controls
             RowLayout {
                 visible: !!popup.player
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 22
+                Layout.fillWidth: true
+                spacing: popup.theme.gap
 
-                IconButton {
+                PlayButton {
                     visible: popup.player?.shuffleSupported ?? false
-                    text: "󰒝"
-                    font.pixelSize: 15
-                    active: popup.player?.shuffle ?? false
+                    icon: "󰒝"; size: 22
+                    on: popup.player?.shuffle ?? false
                     onClicked: popup.player.shuffle = !popup.player.shuffle
                 }
-                IconButton {
-                    text: "󰒮"
-                    enabledState: popup.player?.canGoPrevious ?? false
-                    onClicked: popup.player.previous()
-                }
-                IconButton {
-                    text: popup.player?.isPlaying ? "󰏤" : "󰐊"
-                    font.pixelSize: 26
-                    enabledState: popup.player?.canTogglePlaying ?? false
+                PlayButton { icon: "󰒮"; enabled: popup.player?.canGoPrevious ?? false; onClicked: popup.player.previous() }
+                PlayButton {
+                    icon: popup.player?.isPlaying ? "󰏤" : "󰐊"; size: 34
+                    enabled: popup.player?.canTogglePlaying ?? false
                     onClicked: popup.player.togglePlaying()
                 }
-                IconButton {
-                    text: "󰒭"
-                    enabledState: popup.player?.canGoNext ?? false
-                    onClicked: popup.player.next()
-                }
-                IconButton {
+                PlayButton { icon: "󰒭"; enabled: popup.player?.canGoNext ?? false; onClicked: popup.player.next() }
+                PlayButton {
                     visible: popup.player?.loopSupported ?? false
-                    text: popup.player?.loopState === MprisLoopState.Track ? "󰑘" : "󰑖"
-                    font.pixelSize: 15
-                    active: (popup.player?.loopState ?? MprisLoopState.None) !== MprisLoopState.None
+                    icon: popup.player?.loopState === MprisLoopState.Track ? "󰑘" : "󰑖"; size: 22
+                    on: (popup.player?.loopState ?? MprisLoopState.None) !== MprisLoopState.None
                     onClicked: {
                         const p = popup.player
                         p.loopState = p.loopState === MprisLoopState.None ? MprisLoopState.Playlist
@@ -270,39 +192,24 @@ PanelWindow {
                 }
             }
 
-            // Player switcher (only with more than one player)
-            Flow {
-                visible: Mpris.players.values.length > 1
-                Layout.fillWidth: true
-                spacing: 6
-
-                Repeater {
-                    model: Mpris.players
-
-                    Rectangle {
-                        id: chip
-                        required property MprisPlayer modelData
-                        readonly property bool current: modelData === popup.player
-                        implicitWidth: chipText.implicitWidth + 16
-                        implicitHeight: 22
-                        radius: 0
-                        color: current ? popup.theme.accent : chipArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
-
-                        Text {
-                            id: chipText
-                            anchors.centerIn: parent
-                            text: (chip.modelData.isPlaying ? "󰐊 " : "") + chip.modelData.identity
-                            color: chip.current ? popup.theme.bg : popup.theme.fg
-                            font { family: popup.theme.font; pixelSize: 10 }
-                        }
-                        MouseArea {
-                            id: chipArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: popup.theme.pinnedPlayer = chip.modelData
-                        }
-                    }
+            // Other players (only with more than one)
+            Repeater {
+                model: Mpris.players.values.length > 1 ? Mpris.players : null
+                SwitchRow {
+                    required property MprisPlayer modelData
+                    menu: rows
+                    icon: modelData.isPlaying ? "󰐊" : "󰏤"
+                    title: modelData.identity
+                    on: modelData === popup.player
+                    onClicked: popup.theme.pinnedPlayer = modelData
                 }
+            }
+
+            SwitchRow {
+                menu: rows
+                visible: popup.theme.has("spotify")
+                icon: "󰓇"; title: "Pick from Spotify"; more: true
+                onClicked: popup.theme.openPopup("spotify", popup.screen.name)
             }
         }
     }

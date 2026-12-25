@@ -26,8 +26,8 @@ PanelWindow {
     // Pinned under the bar, lined up with the tray icon but kept on screen
     anchors { top: true; left: true }
     margins {
-        top: 6
-        left: Math.max(6, Math.min(popup.anchorX, popup.bar.width - popup.implicitWidth - 6))
+        top: 0
+        left: Math.max(0, Math.min(popup.anchorX, popup.bar.width - popup.implicitWidth))
     }
     exclusiveZone: 0
     color: "transparent"
@@ -63,11 +63,9 @@ PanelWindow {
         }
     }
 
-    Rectangle {
+    Sheet {
         anchors.fill: parent
-        radius: 0
-        color: popup.theme.bg
-        border { width: 2; color: popup.theme.surface }
+        theme: popup.theme
 
         ColumnLayout {
             id: list
@@ -78,9 +76,9 @@ PanelWindow {
             Rectangle {
                 visible: popup.stack.length > 0
                 Layout.fillWidth: true
-                implicitHeight: 30
+                implicitHeight: popup.theme.onDeck ? 44 : 36
                 implicitWidth: backRow.implicitWidth + 20
-                radius: 0
+                radius: popup.theme.corner
                 color: backArea.containsMouse ? popup.theme.surface : "transparent"
 
                 RowLayout {
@@ -90,14 +88,14 @@ PanelWindow {
                     Text {
                         text: "󰁍"
                         color: popup.theme.accent
-                        font { family: popup.theme.font; pixelSize: 13 }
+                        font { family: popup.theme.icons; pixelSize: 13 }
                     }
                     Text {
                         Layout.fillWidth: true
                         text: popup.currentMenu?.text || "Back"
                         color: popup.theme.dim
                         elide: Text.ElideRight
-                        font { family: popup.theme.font; pixelSize: 12; bold: true }
+                        font { family: popup.theme.font; pixelSize: 15; bold: true }
                     }
                 }
 
@@ -116,7 +114,7 @@ PanelWindow {
                     id: entry
                     required property QsMenuEntry modelData
                     Layout.fillWidth: true
-                    implicitHeight: modelData.isSeparator ? 9 : 30
+                    implicitHeight: modelData.isSeparator ? 9 : popup.theme.onDeck ? 44 : 36
                     implicitWidth: modelData.isSeparator ? 0 : row.implicitWidth + 20
 
                     // Separator
@@ -131,7 +129,7 @@ PanelWindow {
                     Rectangle {
                         visible: !entry.modelData.isSeparator
                         anchors.fill: parent
-                        radius: 0
+                        radius: popup.theme.corner
                         color: area.containsMouse && entry.modelData.enabled ? popup.theme.surface : "transparent"
 
                         RowLayout {
@@ -146,7 +144,7 @@ PanelWindow {
                                 text: entry.modelData.buttonType === QsMenuButtonType.RadioButton
                                       ? (on ? "󰐾" : "󰄯") : (on ? "󰄵" : "󰄱")
                                 color: on ? popup.theme.accent : popup.theme.dim
-                                font { family: popup.theme.font; pixelSize: 14 }
+                                font { family: popup.theme.icons; pixelSize: 14 }
                             }
 
                             IconImage {
@@ -160,14 +158,14 @@ PanelWindow {
                                 text: entry.modelData.text.replace(/_(?!_)/g, "")   // strip mnemonic underscores
                                 color: entry.modelData.enabled ? popup.theme.fg : popup.theme.dim
                                 elide: Text.ElideRight
-                                font { family: popup.theme.font; pixelSize: 12 }
+                                font { family: popup.theme.font; pixelSize: 15 }
                             }
 
                             Text {
                                 visible: entry.modelData.hasChildren
                                 text: "󰅂"
                                 color: popup.theme.dim
-                                font { family: popup.theme.font; pixelSize: 13 }
+                                font { family: popup.theme.icons; pixelSize: 13 }
                             }
                         }
 

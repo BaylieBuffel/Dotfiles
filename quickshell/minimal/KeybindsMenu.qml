@@ -18,8 +18,8 @@ PanelWindow {
     required property var bar     // the bar window on this screen (part of the focus grab)
     signal closeRequested()
 
-    // no anchors: centred on the screen
-    implicitWidth: 580
+    anchors.top: true            // only top anchored: centred horizontally
+    implicitWidth: 640
     implicitHeight: Math.min(660, theme.popupRoom(screen))
     exclusiveZone: 0
     color: "transparent"
@@ -342,7 +342,7 @@ PanelWindow {
 
         implicitWidth: btnText.implicitWidth + 14
         implicitHeight: 24
-        radius: 0
+        radius: menu.theme.corner
         color: btnHover.hovered ? theme.surface2 : "transparent"
 
         HoverHandler { id: btnHover }
@@ -352,7 +352,7 @@ PanelWindow {
             text: btn.label
             color: btn.textColor
             font.family: btn.theme.font
-            font.pixelSize: 11
+            font.pixelSize: 14
         }
         MouseArea {
             anchors.fill: parent
@@ -373,7 +373,7 @@ PanelWindow {
 
         Layout.fillWidth: true
         implicitHeight: 34
-        radius: 0
+        radius: menu.theme.corner
         color: readOnly ? "transparent" : theme.surface
         border.color: theme.surface2
         border.width: readOnly ? 1 : 0
@@ -387,7 +387,7 @@ PanelWindow {
             readOnly: field.readOnly
             color: field.readOnly ? field.theme.dim : field.theme.fg
             font.family: field.theme.font
-            font.pixelSize: 13
+            font.pixelSize: 15
             clip: true
             Keys.onPressed: event => field.keyPressed(event)
             onAccepted: field.accepted()
@@ -407,15 +407,12 @@ PanelWindow {
         required property var theme
         color: theme.dim
         font.family: theme.font
-        font.pixelSize: 11
+        font.pixelSize: 14
     }
 
-    Rectangle {
+    Sheet {
         anchors.fill: parent
-        color: menu.theme.bg
-        radius: 0
-        border.color: menu.theme.surface2
-        border.width: 1
+        theme: menu.theme
 
         ColumnLayout {
             anchors.fill: parent
@@ -475,7 +472,7 @@ PanelWindow {
 
                     width: ListView.view.width
                     height: 36
-                    radius: 0
+                    radius: menu.theme.corner
                     color: (ListView.isCurrentItem || hover.hovered) ? menu.theme.surface : "transparent"
 
                     HoverHandler { id: hover }
@@ -499,7 +496,7 @@ PanelWindow {
                             visible: row.edited || row.entry.isCustom
                             implicitWidth: 6
                             implicitHeight: 6
-                            radius: 0
+                            radius: menu.theme.corner
                             color: row.entry.broken ? menu.theme.red : menu.theme.accent
                         }
 
@@ -509,14 +506,14 @@ PanelWindow {
                             elide: Text.ElideRight
                             color: row.entry.off ? menu.theme.dim : menu.theme.fg
                             font.family: menu.theme.font
-                            font.pixelSize: 13
+                            font.pixelSize: 15
                             font.strikeout: row.entry.off
                         }
 
                         Rectangle {
                             implicitWidth: chip.implicitWidth + 16
                             implicitHeight: 24
-                            radius: 0
+                            radius: menu.theme.corner
                             color: menu.theme.surface2
                             opacity: row.entry.off ? 0.5 : 1
 
@@ -526,7 +523,7 @@ PanelWindow {
                                 text: menu.pretty(row.entry.keys)
                                 color: menu.theme.fg
                                 font.family: menu.theme.font
-                                font.pixelSize: 12
+                                font.pixelSize: 15
                             }
                         }
 
@@ -574,7 +571,7 @@ PanelWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 34
-                    radius: 0
+                    radius: menu.theme.corner
                     color: menu.recording ? menu.theme.accent : menu.theme.surface
                     opacity: menu.isMouse(menu.formKeys) ? 0.5 : 1
 
@@ -587,7 +584,7 @@ PanelWindow {
                             : "Click, then press the keys"
                         color: menu.recording ? menu.theme.bg : menu.formKeys ? menu.theme.fg : menu.theme.dim
                         font.family: menu.theme.font
-                        font.pixelSize: 13
+                        font.pixelSize: 15
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -634,7 +631,7 @@ PanelWindow {
                 text: menu.message
                 color: menu.theme.dim
                 font.family: menu.theme.font
-                font.pixelSize: 12
+                font.pixelSize: 15
             }
         }
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report the Steam Deck buttons the shell uses (DeckMenu.qml, StartMenu.qml).
+"""Report the Steam Deck buttons the shell uses (QuickPanel.qml, StartMenu.qml).
 
 Steam doesn't pass the quick access ("...") and Steam buttons on to the desktop, so this reads
 the controller's own reports from its hidraw device. Prints one line per press:

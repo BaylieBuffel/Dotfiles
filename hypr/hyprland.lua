@@ -9,6 +9,7 @@
 --   looks.lua      gaps, borders, rounding, animations
 --   input.lua      keyboard, mouse, touchpad, gestures
 --   device-*.lua   displays and everything else that differs per device (only one is loaded)
+--   settings.lua   what was changed in Quickshell's settings menu (wins over the files above)
 --   keys.lua       keybinds
 --   rules.lua      window rules
 
@@ -17,5 +18,6 @@ require("autostart")
 require("looks")
 require("input")
 require("device-" .. require("modules").device)
+require("settings")
 require("keys")
 require("rules")

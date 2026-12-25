@@ -1,4 +1,5 @@
-// Slider from 0 to 1: drag, tap or scroll. It only reports `moved(value)`; the owner sets `value`.
+// Slider from 0 to 1 without a label: drag, tap or scroll. It only reports `moved(value)`; the
+// owner sets `value`. LevelRow is the one with an icon, a name and the value in it.
 import QtQuick
 
 Item {
@@ -10,32 +11,18 @@ Item {
     property real step: 0.05
     signal moved(real value)
 
-    readonly property real shown: Math.max(0, Math.min(1, value))
-    implicitHeight: 20
+    implicitHeight: 24
 
-    function move(v) { moved(Math.max(0, Math.min(1, v))) }
-
-    Rectangle {
-        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-        height: 6; radius: 0
-        color: slider.theme.surface
-        Rectangle {
-            width: parent.width * slider.shown
-            height: parent.height; radius: 0
-            color: slider.muted ? slider.theme.dim : slider.theme.accent
-        }
+    Fill {
+        anchors.fill: parent
+        theme: slider.theme
+        value: slider.value
+        muted: slider.muted
     }
-    Rectangle {
-        width: 14; height: 14; radius: 0
-        anchors.verticalCenter: parent.verticalCenter
-        x: (slider.width - width) * slider.shown
-        color: slider.theme.fg
-    }
-    MouseArea {
-        anchors { fill: parent; topMargin: -8; bottomMargin: -8 }
-        preventStealing: true
-        onPressed: mouse => slider.move(mouse.x / slider.width)
-        onPositionChanged: mouse => { if (pressed) slider.move(mouse.x / slider.width) }
-        onWheel: wheel => slider.move(slider.shown + (wheel.angleDelta.y > 0 ? slider.step : -slider.step))
+    LevelArea {
+        anchors.fill: parent
+        value: slider.value
+        step: slider.step
+        onMoved: v => slider.moved(v)
     }
 }

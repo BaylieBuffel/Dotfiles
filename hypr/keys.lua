@@ -61,9 +61,7 @@ bind(mod .. " + C", "Open Claude", hl.dsp.exec_cmd(claude_desktop))
 bind(mod .. " + E", "Open file manager", hl.dsp.exec_cmd(files))
 bind(mod .. " + F", "Toggle fullscreen", hl.dsp.window.fullscreen({ action = "toggle" }))
 bind(mod .. " + A", "Quick access menu", hl.dsp.exec_cmd("qs -c minimal ipc call quick toggle"))
-if modules.has("deck-menu") then
-	bind(mod .. " + SHIFT + A", "Game Mode style menu", hl.dsp.exec_cmd("qs -c minimal ipc call deck toggle"))
-end
+bind(mod .. " + comma", "Settings", hl.dsp.exec_cmd("qs -c minimal ipc call settings toggle"))
 if modules.has("keyboard") then
 	bind(mod .. " + K", "On-screen keyboard", hl.dsp.exec_cmd("qs -c minimal ipc call keyboard toggle"))
 end
@@ -104,9 +102,10 @@ bind("XF86AudioNext", "Next track", hl.dsp.exec_cmd("playerctl next"), { locked 
 bind("XF86AudioPrev", "Previous track", hl.dsp.exec_cmd("playerctl previous"), { locked = true })
 
 -- Power button (Deck): CachyOS deckify sets logind's HandlePowerKey=ignore (Steam handles it in
--- Game Mode), so on this desktop nothing suspends unless Hyprland does it.
+-- Game Mode), so on this desktop nothing suspends unless Hyprland does it. What it does is set in the
+-- settings menu; without Quickshell it always sleeps.
 if modules.device == "deck" then
-	bind("XF86PowerOff", "Sleep (power button)", hl.dsp.exec_cmd("systemctl suspend"), { locked = true })
+	bind("XF86PowerOff", "Sleep (power button)", hl.dsp.exec_cmd("qs -c minimal ipc call power button || systemctl suspend"), { locked = true })
 end
 
 -- Binds added in the keybinds menu. pcall: one bad entry must not take the rest down.
