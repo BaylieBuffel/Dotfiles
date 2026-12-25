@@ -6,7 +6,9 @@
 //   action   value() on the right, run()
 //   head     a heading
 // `detail` can be a function too, and `when` hides a row. A section's `page` is a QML file with rows of
-// its own (networks, devices), drawn above its rows; `words` are extra search terms for it.
+// its own (networks, devices), drawn above its rows, or under them with `pageLast`; `editor` is for
+// shortcuts, which fill the section with KeybindsEditor. `words` are extra search terms.
+// The quick access panel shows sections too, so that its arrows don't lead to another menu.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -18,8 +20,8 @@ Scope {
     required property var theme
     readonly property var settings: theme.settings
     readonly property bool deck: theme.onDeck
-    readonly property bool open: theme.popup === "settings"
-    readonly property string section: theme.settingsSection
+    readonly property bool open: theme.popup === "settings" || theme.panelPage !== ""
+    readonly property string section: theme.panelPage || theme.settingsSection
     readonly property Connector connector: Connector {}
 
     function stored(key, extra) {
@@ -41,7 +43,7 @@ Scope {
         { id: "bluetooth", name: "Bluetooth", page: "BluetoothPage.qml", words: "pair headphones controller devices", rows: [] },
         { id: "sound", name: "Sound", page: "SoundPage.qml", words: "volume microphone speakers output input audio", rows: [] },
         { id: "displays", name: "Displays", page: "DisplaysPage.qml", words: "screen monitor resolution", rows: [
-            { type: "choice", label: "Refresh rate", options: () => rateOptions, detail: "Goes back after 15 seconds unless you keep it",
+            { type: "choice", label: "Refresh rate", options: () => rateOptions, detail: "Asks if you want to keep it",
               get: () => monitorSetting("mode"), set: v => tryMonitor("mode", v), when: () => rateOptions.length > 0 },
             { type: "choice", label: "Size of everything", options: () => scaleOptions,
               get: () => monitorSetting("scale"), set: v => tryMonitor("scale", v), when: () => scaleOptions.length > 0 },
@@ -90,24 +92,14 @@ Scope {
             toggle("barMemory", "Memory"),
         ] },
         { id: "modules", name: "Modules", words: "features install", rows: moduleRows },
-        { id: "shortcuts", name: "Shortcuts", words: "keybinds keys keyboard", rows: [
-            { type: "action", label: "Change shortcuts", detail: "Other keys, other commands, or new ones", icon: "󰌌",
-              value: () => "", more: true, run: () => theme.openPopup("keybinds", theme.popupScreen) },
-            head("What there is now"),
-        ].concat(binds) },
+        { id: "shortcuts", name: "Shortcuts", words: "keybinds keys keyboard change", editor: true, rows: [] },
     ].concat(["fans", "mouse-rgb", "sk80", "cooler-lcd"].some(m => theme.has(m)) ? [
-        { id: "lights", name: theme.has("cooler-lcd") ? "Lights and cooler" : "Lights", words: "rgb fans led lcd", rows: [
+        { id: "lights", name: theme.has("cooler-lcd") ? "Lights and cooler" : "Lights", words: "rgb fans led lcd cooler screen",
+          page: theme.has("cooler-lcd") ? "CoolerPage.qml" : "", pageLast: true, rows: [
             { type: "level", label: "Case fans", from: 0, to: 100, step: 5, text: percent,
               get: () => theme.fanBrightness, set: v => theme.setFanBrightness(v), when: () => theme.fanBrightness >= 0 },
             toggle("mouseLight", "Mouse light", "In the colour of the wallpaper", { when: () => theme.has("mouse-rgb") }),
             toggle("keyboardLight", "Keyboard light", "In the colour of the wallpaper", { when: () => theme.has("sk80") }),
-            { type: "toggle", label: "Cooler screen", get: () => theme.lcd.running ?? false,
-              set: v => theme.lcdRun([v ? "start" : "stop"]), when: () => theme.lcd.available ?? false },
-            { type: "choice", label: "Cooler screen shows", options: [["Dashboard", "dashboard"], ["Gauges", "gauges"], ["Clock", "clock"], ["Music", "music"]],
-              get: () => theme.lcd.config?.mode === "monitor" ? theme.lcd.config.design?.layout ?? "dashboard" : "",
-              set: v => theme.lcdSet({ mode: "monitor", "design.layout": v }), when: () => theme.lcd.available ?? false },
-            { type: "action", label: "Everything about the cooler screen", detail: "Pictures and videos, colours, a preview", more: true,
-              value: () => "", run: () => theme.openPopup("lcd", theme.popupScreen), when: () => theme.lcd.available ?? false },
         ] }] : [], [
         { id: "updates", name: "Updates", words: "upgrade packages git", rows: [
             { type: "action", label: "Dotfiles", detail: () => dotfilesText, value: () => behind > 0 ? "Update" : "",
@@ -132,7 +124,7 @@ Scope {
         for (const s of sections) {
             if (hit(s.name + " " + s.words)) found.push({ section: s, label: s.name })
             for (const r of s.rows)
-                if (r.type !== "head" && !r.plain && shown(r) && hit(r.label)) found.push({ section: s, label: r.label })
+                if (r.type !== "head" && shown(r) && hit(r.label)) found.push({ section: s, label: r.label })
         }
         return found.slice(0, 30)
     }
@@ -163,7 +155,6 @@ Scope {
     function refresh() {
         if (section === "displays") { picked = picked || theme.popupScreen; monitorReader.running = true }
         else if (section === "modules") moduleReader.running = true
-        else if (section === "shortcuts") bindReader.running = true
         else if (section === "updates" && !checked) check()
     }
     Process {
@@ -278,25 +269,23 @@ Scope {
         }
     }
 
-    // ---- Shortcuts ----
-    property var binds: []
+    // ---- Cooler screen ----
+    function setLcdFile(path) {
+        const ext = path.split(".").pop().toLowerCase()
+        theme.lcdSet({ file: path, mode: ext === "gif" ? "gif"
+                       : ["mp4", "mkv", "webm", "avi", "mov"].includes(ext) ? "video" : "image" })
+    }
+    // The file dialog takes the focus, which closes the menu: open that again afterwards
+    function pickLcdFile() {
+        lcdPicker.from = [theme.popup, theme.popupScreen, theme.panelPage]
+        lcdPicker.running = true
+    }
     Process {
-        id: bindReader
-        command: ["hyprctl", "binds", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const names = { mouse_down: "Scroll down", mouse_up: "Scroll up", "mouse:272": "Left button", "mouse:273": "Right button",
-                                slash: "/", comma: ",", Return: "Enter" }
-                let list = []
-                try { list = JSON.parse(text) } catch (e) { return }
-                model.binds = list.filter(b => b.has_description && !b.submap).map(b => {
-                    const mods = [[64, "Super"], [4, "Ctrl"], [8, "Alt"], [1, "Shift"]].filter(m => b.modmask & m[0]).map(m => m[1])
-                    const key = names[b.key] ?? b.key.replace(/^XF86/, "").replace(/([a-z])([A-Z])/g, "$1 $2")
-                    const keys = mods.concat(key.charAt(0).toUpperCase() + key.slice(1)).join(" ")
-                    return { type: "action", label: b.description, plain: true, value: () => keys }
-                })
-            }
-        }
+        id: lcdPicker
+        property var from: []
+        command: [model.theme.home + "/.local/bin/tuflcd", "pick"]
+        stdout: StdioCollector { onStreamFinished: if (text.trim()) model.setLcdFile(text.replace(/\n$/, "")) }
+        onExited: { model.theme.openPopup(from[0], from[1]); model.theme.panelPage = from[2] }
     }
 
     // ---- Updates ---- (-1 = unknown)

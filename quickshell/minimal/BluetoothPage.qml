@@ -30,8 +30,10 @@ ColumnLayout {
 
     Component.onDestruction: if (adapter?.discovering) adapter.discovering = false
     // a failed pairing from last time is no news
-    Component.onCompleted: for (const address in connector.pairState)
-        if (connector.pairState[address] === "failed") connector.setPairState(address, null)
+    Component.onCompleted: {
+        for (const address in connector.pairState)
+            if (connector.pairState[address] === "failed") connector.setPairState(address, null)
+    }
 
     property string forgetting: ""    // address of the device whose 󰅖 waits for its second tap
     Timer { id: forgetTimeout; interval: 4000; onTriggered: page.forgetting = "" }

@@ -20,6 +20,7 @@ PanelWindow {
     readonly property var model: theme.settingsModel
     readonly property var section: model.byId(theme.settingsSection)
     readonly property bool searching: search.text.trim() !== ""
+    readonly property bool editing: visible && !searching && !!section.editor
     readonly property bool full: theme.onDeck
     property bool sectionsPicked: false     // the D-pad is on the sections
 
@@ -41,6 +42,7 @@ PanelWindow {
     }
 
     onVisibleChanged: if (visible) { search.text = ""; sectionsPicked = false; view.current = null; keys.forceActiveFocus() }
+    onEditingChanged: editing ? editor.opened(false) : editor.closed()
     Connections { target: win.theme; function onPanelStep(by) { if (win.visible) win.step(by) } }
 
     function show(id) { search.text = ""; theme.settingsSection = id; view.current = null; keys.forceActiveFocus() }
@@ -57,6 +59,11 @@ PanelWindow {
         Keys.onPressed: event => {
             event.accepted = true
             const picked = win.sectionsPicked
+            if (win.editing && ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Right].includes(event.key) || event.key === Qt.Key_Down && !picked)) {
+                win.sectionsPicked = false
+                editor.focusSearch()
+                return
+            }
             switch (event.key) {
             case Qt.Key_Escape: win.closeRequested(); break
             case Qt.Key_Tab: win.step(1); break
@@ -79,6 +86,7 @@ PanelWindow {
             default:
                 // start searching by just typing
                 if (event.text.trim() && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                    if (win.editing) { editor.type(event.text); return }
                     search.forceActiveFocus()
                     search.insert(search.length, event.text)
                 } else event.accepted = false
@@ -93,132 +101,9 @@ PanelWindow {
         font { family: win.theme.font; pixelSize: 17 }
     }
 
-    // ---- Rows ----
-    function call(x) { return typeof x === "function" ? x() : x ?? "" }
-
-    Component {
-        id: headRow
-        Label {
-            property var row
-            topPadding: 16; bottomPadding: 6; leftPadding: win.theme.inset ? 4 : 0
-            text: row.label
-            color: win.theme.dim
-        }
-    }
-    Component {
-        id: levelRow
-        LevelRow {
-            property var row
-            readonly property real now: row.get()
-            menu: view
-            title: row.label
-            value: (now - row.from) / (row.to - row.from)
-            valueText: row.text(now)
-            step: row.step / (row.to - row.from)
-            onMoved: v => {
-                // in whole steps, without 0.30000000000000004
-                const to = Number((row.from + Math.round(v * (row.to - row.from) / row.step) * row.step).toFixed(3))
-                if (to !== now) row.set(to)
-            }
-        }
-    }
-    Component {
-        id: toggleRow
-        SwitchRow {
-            property var row
-            menu: view
-            title: row.label
-            detail: win.call(row.detail)
-            wrap: row.wrap ?? false
-            toggle: true
-            checked: row.get()
-            onClicked: row.set(!checked)
-            function adjust(by) { if (checked !== (by > 0)) row.set(by > 0); return by > 0 || checked }
-        }
-    }
-    Component {
-        id: choiceRow
-        ChoiceRow {
-            property var row
-            readonly property var pairs: win.call(row.options)
-            readonly property var now: row.get()
-            menu: view
-            title: row.label
-            detail: win.call(row.detail)
-            options: pairs.map(o => o[0])
-            index: pairs.findIndex(o => o[1] === now)
-            onChosen: i => row.set(pairs[i][1])
-        }
-    }
-    Component {
-        id: actionRow
-        SwitchRow {
-            property var row
-            menu: view
-            icon: row.icon ?? ""
-            title: row.label
-            detail: win.call(row.detail)
-            value: row.value()
-            more: row.more ?? false
-            on: row.marked ?? false
-            hoverable: !!row.run
-            onClicked: row.run?.()
-        }
-    }
-
     Component {
         id: sectionPage
-        ColumnLayout {
-            readonly property bool asking: custom.item?.asking ?? false
-            width: parent?.width ?? 0
-            spacing: win.theme.gap
-            // A display setting that is being tried out
-            RowLayout {
-                visible: win.model.secondsLeft > 0
-                Layout.fillWidth: true
-                spacing: win.theme.gap
-                Label {
-                    Layout.fillWidth: true
-                    text: "Does this look right? It goes back in " + win.model.secondsLeft + " s"
-                    font.weight: Font.DemiBold
-                }
-                MenuRow {
-                    menu: view
-                    Layout.fillWidth: false
-                    implicitWidth: 120
-                    onClicked: win.model.dropMonitors()
-                    Label { anchors.centerIn: parent; text: "Go back"; font.weight: Font.DemiBold }
-                }
-                MenuRow {
-                    menu: view
-                    Layout.fillWidth: false
-                    implicitWidth: 120
-                    on: true
-                    onClicked: win.model.keepMonitors()
-                    Label { anchors.centerIn: parent; text: "Keep"; color: parent.ink; font.weight: Font.DemiBold }
-                }
-            }
-            Loader {
-                id: custom
-                readonly property string page: win.section.page ?? ""
-                Layout.fillWidth: true
-                visible: page !== ""
-                onPageChanged: page ? setSource(page, { menu: view, model: win.model }) : source = ""
-                Component.onCompleted: pageChanged()
-            }
-            Repeater {
-                model: win.section.rows
-                Loader {
-                    id: slot
-                    required property var modelData
-                    Layout.fillWidth: true
-                    visible: win.model.shown(modelData)
-                    sourceComponent: ({ head: headRow, level: levelRow, toggle: toggleRow, choice: choiceRow, action: actionRow })[modelData.type]
-                    onLoaded: item.row = modelData
-                }
-            }
-            Item { implicitHeight: 14 }
-        }
+        SectionPage { menu: view; section: win.section; width: parent?.width ?? 0 }
     }
     Component {
         id: results
@@ -338,7 +223,16 @@ PanelWindow {
             shown: win.visible
             wheelAdjusts: false
             onLeave: keys.forceActiveFocus()
+            visible: !win.editing
             page: win.searching ? results : sectionPage
+        }
+        KeybindsEditor {
+            id: editor
+            anchors { fill: view; bottomMargin: 14 }
+            visible: win.editing
+            theme: win.theme
+            heading: false
+            onCloseRequested: { win.sectionsPicked = true; keys.forceActiveFocus() }
         }
     }
 }
