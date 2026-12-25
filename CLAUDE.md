@@ -25,6 +25,7 @@ Edit config files in this repo directly, since they are symlinked into the live 
 | `fastfetch/<device>/` (whole dir) | `~/.config/fastfetch` |
 | `fetch/` (whole dir; for the AUR `fetch-git`, which `install.sh` doesn't install) | `~/.config/fetch` |
 | `luciole/config.toml` | `~/.config/luciole/config.toml` |
+| `fish/config.fish`, `fish/functions/*.fish` (each file separately, by the `fish` module; on by default on the Deck only) | `~/.config/fish/` |
 | `gtk/gtk3.css`, `gtk/gtk4.css` | `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css` |
 | `browser/user.js`, `browser/userChrome.css` | the default Firefox/LibreWolf profile (by `browser/setup.sh`) |
 | `browser/sidebery.json` | `/usr/lib/mozilla/managed-storage/{3c078156-979c-498b-8990-85f7987dd929}.json` |
