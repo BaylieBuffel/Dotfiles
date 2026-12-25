@@ -17,7 +17,7 @@ PanelWindow {
     signal closeRequested()
 
     anchors.top: true            // only top anchored: centred horizontally
-    margins.top: 6
+    margins.top: 0
     exclusiveZone: 0
     color: "transparent"
     implicitWidth: row.implicitWidth + 24
@@ -59,8 +59,8 @@ PanelWindow {
         property string label
         property bool on: false
         signal clicked()
-        implicitWidth: 92; implicitHeight: 72
-        radius: 0
+        implicitWidth: 104; implicitHeight: 80
+        radius: popup.theme.corner
         color: on ? popup.theme.accent : area.containsMouse ? popup.theme.surface2 : popup.theme.surface
 
         Column {
@@ -69,14 +69,14 @@ PanelWindow {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: choice.icon
-                color: choice.on ? popup.theme.bg : popup.theme.accent
-                font { family: popup.theme.font; pixelSize: 24 }
+                color: choice.on ? popup.theme.bg : popup.theme.fg
+                font { family: popup.theme.icons; pixelSize: 24 }
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: choice.label
                 color: choice.on ? popup.theme.bg : popup.theme.fg
-                font { family: popup.theme.font; pixelSize: 11 }
+                font { family: popup.theme.font; pixelSize: 16; weight: Font.DemiBold }
             }
         }
         MouseArea {
@@ -87,16 +87,14 @@ PanelWindow {
         }
     }
 
-    Rectangle {
+    Sheet {
         anchors.fill: parent
-        radius: 0
-        color: popup.theme.bg
-        border { width: 2; color: popup.theme.surface }
+        theme: popup.theme
 
         RowLayout {
             id: row
             anchors.centerIn: parent
-            spacing: 8
+            spacing: popup.theme.gap
 
             Choice { icon: "󰩭"; label: "Region"; onClicked: popup.take("region") }
             Choice { icon: "󰖯"; label: "Window"; onClicked: popup.take("window") }

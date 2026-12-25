@@ -1,5 +1,5 @@
 // Cooler LCD menu (ASUS TUF LC III 360): what it shows, colours and picture settings, with a live
-// preview. Opened from its tile in QuickMenu or `qs -c minimal ipc call lcd toggle`.
+// preview. Opened from the settings (Lights and cooler) or `qs -c minimal ipc call lcd toggle`.
 // State and changes go through `theme.lcd`, `lcdSet()` and `lcdRun()` in shell.qml, which run
 // scripts/tuflcd. A running LCD picks up changes by itself.
 import QtQuick
@@ -17,10 +17,10 @@ PanelWindow {
     signal closeRequested()
 
     anchors { top: true; right: true }
-    margins { top: 6; right: 6 }
+    margins { top: 0; right: theme.inset }
     exclusiveZone: 0
     color: "transparent"
-    implicitWidth: 400
+    implicitWidth: 440
     implicitHeight: content.implicitHeight + 24
 
     WlrLayershell.layer: WlrLayer.Overlay
@@ -118,7 +118,7 @@ PanelWindow {
         color: popup.theme.fg
         textFormat: Text.PlainText
         elide: Text.ElideRight
-        font { family: popup.theme.font; pixelSize: 12 }
+        font { family: popup.theme.font; pixelSize: 15 }
     }
 
     component Chip: Rectangle {
@@ -129,7 +129,8 @@ PanelWindow {
         signal clicked()
         Layout.fillWidth: true
         Layout.preferredWidth: 1
-        implicitHeight: icon ? 48 : 28
+        radius: popup.theme.corner
+        implicitHeight: icon ? 56 : 34
         color: on ? popup.theme.accent : chipArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
         Column {
             anchors.centerIn: parent
@@ -138,58 +139,60 @@ PanelWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: chip.icon !== ""
                 text: chip.icon
-                color: chip.on ? popup.theme.bg : popup.theme.accent
-                font { family: popup.theme.font; pixelSize: 17 }
+                color: chip.on ? popup.theme.bg : popup.theme.fg
+                font { family: popup.theme.icons; pixelSize: 17 }
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: chip.text
                 color: chip.on ? popup.theme.bg : popup.theme.fg
-                font { family: popup.theme.font; pixelSize: 11 }
+                font { family: popup.theme.font; pixelSize: 14 }
             }
         }
         MouseArea { id: chipArea; anchors.fill: parent; hoverEnabled: true; onClicked: chip.clicked() }
     }
 
-    // Label and a square on/off switch
-    component Toggle: Item {
+    component Toggle: Rectangle {
         id: toggle
         property string text
         property bool on: false
         signal toggled(bool value)
         Layout.fillWidth: true
-        implicitHeight: 24
-        Label { anchors { left: parent.left; verticalCenter: parent.verticalCenter } text: toggle.text }
+        implicitHeight: 40
+        radius: popup.theme.corner
+        color: toggleArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
+        Label { anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter } text: toggle.text }
         Rectangle {
-            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-            width: 34; height: 18
-            color: toggle.on ? popup.theme.accent : popup.theme.surface2
-            Rectangle {
-                width: 12; height: 12; y: 3
-                x: toggle.on ? 19 : 3
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+            width: 64
+            topRightRadius: toggle.radius
+            bottomRightRadius: toggle.radius
+            color: toggle.on ? popup.theme.accent : "transparent"
+            Rectangle { width: 2; height: parent.height; color: popup.theme.sheet }
+            Label {
+                anchors.centerIn: parent
+                text: toggle.on ? "On" : "Off"
                 color: toggle.on ? popup.theme.bg : popup.theme.fg
-                Behavior on x { NumberAnimation { duration: 100 } }
+                font.weight: Font.DemiBold
             }
         }
-        MouseArea { anchors.fill: parent; onClicked: toggle.toggled(!toggle.on) }
+        MouseArea { id: toggleArea; anchors.fill: parent; hoverEnabled: true; onClicked: toggle.toggled(!toggle.on) }
     }
 
-    component SliderRow: RowLayout {
+    component SliderRow: Fill {
         id: sliderRow
         property string text
-        property string shown: Math.round(level.value * 100) + "%"
-        property alias value: level.value
+        property string shown: Math.round(value * 100) + "%"
         signal moved(real value)
         Layout.fillWidth: true
-        spacing: 12
-        Label { Layout.preferredWidth: 84; text: sliderRow.text }
-        LevelSlider {
-            id: level
-            Layout.fillWidth: true
-            theme: popup.theme
-            onMoved: v => sliderRow.moved(v)
+        implicitHeight: 40
+        theme: popup.theme
+        face: Item {
+            readonly property color ink: parent?.ink ?? "white"
+            Label { anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter } text: sliderRow.text; color: parent.ink }
+            Label { anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } text: sliderRow.shown; color: parent.ink; font.weight: Font.DemiBold }
         }
-        Label { Layout.preferredWidth: 38; horizontalAlignment: Text.AlignRight; text: sliderRow.shown }
+        LevelArea { anchors.fill: parent; value: sliderRow.value; onMoved: v => sliderRow.moved(v) }
     }
 
     // Number with − and + (or scroll)
@@ -215,8 +218,8 @@ PanelWindow {
                 id: stepButton
                 required property string modelData
                 required property int index
-                implicitWidth: index === 1 ? 64 : 26
-                implicitHeight: 24
+                implicitWidth: index === 1 ? 72 : 34
+                implicitHeight: 32
                 color: index !== 1 && stepArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
                 Label {
                     anchors.centerIn: parent
@@ -244,7 +247,8 @@ PanelWindow {
         onValueChanged: if (!input.activeFocus) reset()
         Component.onCompleted: reset()
         Layout.fillWidth: true
-        implicitHeight: 28
+        implicitHeight: 34
+        radius: popup.theme.corner
         color: popup.theme.surface
         border { width: 1; color: input.activeFocus ? popup.theme.accent : "transparent" }
         TextInput {
@@ -255,7 +259,7 @@ PanelWindow {
             color: popup.theme.fg
             selectionColor: popup.theme.accent
             selectedTextColor: popup.theme.bg
-            font { family: popup.theme.font; pixelSize: 12 }
+            font { family: popup.theme.font; pixelSize: 15 }
             onActiveFocusChanged: if (!activeFocus) field.submit()
             Keys.onReturnPressed: keys.forceActiveFocus()
             Keys.onEnterPressed: keys.forceActiveFocus()
@@ -271,7 +275,7 @@ PanelWindow {
         property string name
         readonly property bool open: popup.section === name
         Layout.fillWidth: true
-        implicitHeight: 24
+        implicitHeight: 32
         Label {
             anchors { left: parent.left; verticalCenter: parent.verticalCenter }
             text: fold.text
@@ -293,10 +297,9 @@ PanelWindow {
 
     component Line: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: popup.theme.surface }
 
-    Rectangle {
+    Sheet {
         anchors.fill: parent
-        color: popup.theme.bg
-        border { width: 2; color: popup.theme.surface }
+        theme: popup.theme
 
         // clicking an empty spot leaves a text field
         MouseArea { anchors.fill: parent; onClicked: keys.forceActiveFocus() }
@@ -326,14 +329,14 @@ PanelWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     spacing: 6
-                    Label { Layout.fillWidth: true; text: "Cooler LCD"; font { pixelSize: 15; bold: true } }
+                    Label { Layout.fillWidth: true; text: "Cooler LCD"; font { pixelSize: 17; bold: true } }
                     Label {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         wrapMode: Text.Wrap
                         maximumLineCount: 6
                         verticalAlignment: Text.AlignTop
-                        font.pixelSize: 11
+                        font.pixelSize: 14
                         color: popup.lcd.error || popup.lcd.device !== "ok" ? popup.theme.red : popup.theme.dim
                         text: popup.lcd.device === "missing" ? "Not connected"
                             : popup.lcd.device === "denied" ? "No permission to use the LCD yet. Run install.sh to add its udev rule."
@@ -471,7 +474,7 @@ PanelWindow {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: preset.modelData[0]
                                 color: preset.colors.clock_color
-                                font { family: popup.theme.font; pixelSize: 11 }
+                                font { family: popup.theme.font; pixelSize: 14 }
                             }
                             Row {
                                 anchors.horizontalCenter: parent.horizontalCenter

@@ -1,5 +1,5 @@
 TITLE="Cooler LCD"
-DESC="ASUS TUF LC III 360 screen with its own menu in the bar. Gets TUF-LCD from GitHub, adds a udev rule."
+DESC="ASUS TUF LC III 360 screen with its own menu in the settings. Gets TUF-LCD from GitHub, adds a udev rule."
 GROUP="Hardware" DEVICES="desktop"
 PKGS=(git python-pyusb python-pillow python-psutil pyside6 noto-fonts ffmpeg)
 # The udev rule lets the logged-in user write to it; its number must be below 73, where systemd

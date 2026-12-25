@@ -21,14 +21,14 @@ PanelWindow {
 
     anchors { top: true; left: true }
     margins {
-        top: 6
+        top: 0
         left: {
             button.x; bar.width
-            return Math.max(6, button.mapToItem(null, 0, 0).x)
+            return Math.max(0, Math.min(bar.width - implicitWidth, button.mapToItem(null, 0, 0).x))
         }
     }
     exclusiveZone: 0
-    implicitWidth: 340
+    implicitWidth: 420
     implicitHeight: needLogin ? setup.implicitHeight + 24 : Math.min(560, theme.popupRoom(screen))
     color: "transparent"
 
@@ -130,7 +130,7 @@ PanelWindow {
 
         Layout.fillWidth: true
         implicitHeight: 34
-        radius: 0
+        radius: popup.theme.corner
         color: popup.theme.surface
         border { width: 1; color: input.activeFocus ? popup.theme.accent : "transparent" }
 
@@ -139,7 +139,7 @@ PanelWindow {
             anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
             text: field.icon
             color: popup.theme.dim
-            font { family: popup.theme.font; pixelSize: 15 }
+            font { family: popup.theme.icons; pixelSize: 15 }
         }
         TextInput {
             id: input
@@ -147,7 +147,7 @@ PanelWindow {
                       verticalCenter: parent.verticalCenter }
             color: popup.theme.fg
             selectionColor: popup.theme.accent
-            font { family: popup.theme.font; pixelSize: 13 }
+            font { family: popup.theme.font; pixelSize: 15 }
             clip: true
             Keys.onEscapePressed: popup.closeRequested()
             Keys.onReturnPressed: field.accepted()
@@ -162,11 +162,9 @@ PanelWindow {
         }
     }
 
-    Rectangle {
+    Sheet {
         anchors.fill: parent
-        radius: 0
-        color: popup.theme.bg
-        border { width: 2; color: popup.theme.surface }
+        theme: popup.theme
 
         // Setup, until logged in
         ColumnLayout {
@@ -180,7 +178,7 @@ PanelWindow {
                 wrapMode: Text.Wrap
                 text: "Create an app in the Spotify dashboard with “Web API” ticked and this redirect URI:"
                 color: popup.theme.fg
-                font { family: popup.theme.font; pixelSize: 12 }
+                font { family: popup.theme.font; pixelSize: 15 }
             }
             TextEdit {
                 Layout.fillWidth: true
@@ -189,12 +187,12 @@ PanelWindow {
                 text: "http://127.0.0.1:8898/callback"
                 color: popup.theme.accent
                 selectionColor: popup.theme.surface2
-                font { family: popup.theme.font; pixelSize: 12 }
+                font { family: popup.theme.font; pixelSize: 15 }
             }
             Text {
                 text: "󰏌 Open the dashboard"
                 color: dashArea.containsMouse ? popup.theme.accent : popup.theme.fg
-                font { family: popup.theme.font; pixelSize: 12 }
+                font { family: popup.theme.font; pixelSize: 15 }
                 MouseArea {
                     id: dashArea
                     anchors { fill: parent; margins: -4 }
@@ -247,7 +245,7 @@ PanelWindow {
                         textFormat: Text.PlainText
                         color: popup.theme.fg
                         elide: Text.ElideRight
-                        font { family: popup.theme.font; pixelSize: 12; bold: true }
+                        font { family: popup.theme.font; pixelSize: 15; bold: true }
                     }
                     Text {
                         Layout.fillWidth: true
@@ -255,7 +253,7 @@ PanelWindow {
                         textFormat: Text.PlainText
                         color: popup.theme.dim
                         elide: Text.ElideRight
-                        font { family: popup.theme.font; pixelSize: 10 }
+                        font { family: popup.theme.font; pixelSize: 13 }
                     }
                 }
                 IconButton {
@@ -282,7 +280,7 @@ PanelWindow {
                 Text {
                     text: "󰕾"
                     color: popup.theme.dim
-                    font { family: popup.theme.font; pixelSize: 15 }
+                    font { family: popup.theme.icons; pixelSize: 15 }
                 }
                 LevelSlider {
                     Layout.fillWidth: true
@@ -305,7 +303,7 @@ PanelWindow {
                         readonly property bool current: modelData === popup.spotify.target
                         width: chipText.width + 16
                         height: 26
-                        radius: 0
+                        radius: popup.theme.corner
                         color: current ? popup.theme.accent : chipArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
                         Text {
                             id: chipText
@@ -315,7 +313,7 @@ PanelWindow {
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: chip.current ? popup.theme.bg : popup.theme.fg
-                            font { family: popup.theme.font; pixelSize: 11 }
+                            font { family: popup.theme.font; pixelSize: 14 }
                         }
                         MouseArea {
                             id: chipArea
@@ -352,8 +350,8 @@ PanelWindow {
                     required property var modelData
                     required property int index
                     width: ListView.view.width
-                    height: 40
-                    radius: 0
+                    height: 48
+                    radius: popup.theme.corner
                     color: ListView.isCurrentItem ? popup.theme.surface : "transparent"
 
                     RowLayout {
@@ -368,7 +366,7 @@ PanelWindow {
                                 visible: art.status !== Image.Ready
                                 text: ({ song: "󰎈", artist: "󰠃", album: "󰀥", playlist: "󰲸" })[row.modelData.kind] ?? ""
                                 color: row.ListView.isCurrentItem ? popup.theme.accent : popup.theme.dim
-                                font { family: popup.theme.font; pixelSize: 15 }
+                                font { family: popup.theme.icons; pixelSize: 15 }
                             }
                             Image {
                                 id: art
@@ -388,7 +386,7 @@ PanelWindow {
                                 textFormat: Text.PlainText
                                 color: popup.theme.fg
                                 elide: Text.ElideRight
-                                font { family: popup.theme.font; pixelSize: 12 }
+                                font { family: popup.theme.font; pixelSize: 15 }
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -396,7 +394,7 @@ PanelWindow {
                                 textFormat: Text.PlainText
                                 color: popup.theme.dim
                                 elide: Text.ElideRight
-                                font { family: popup.theme.font; pixelSize: 10 }
+                                font { family: popup.theme.font; pixelSize: 13 }
                             }
                         }
                     }
@@ -417,7 +415,7 @@ PanelWindow {
                     visible: list.count === 0
                     text: fetcher.running || debounce.running ? "Loading…" : popup.error || "Nothing found"
                     color: popup.theme.dim
-                    font { family: popup.theme.font; pixelSize: 12 }
+                    font { family: popup.theme.font; pixelSize: 15 }
                 }
             }
         }

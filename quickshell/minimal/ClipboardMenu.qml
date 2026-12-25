@@ -17,8 +17,8 @@ PanelWindow {
     signal closeRequested()
 
     anchors.top: true            // only top anchored: centred horizontally
-    margins.top: 6
-    implicitWidth: 480
+    margins.top: 0
+    implicitWidth: 560
     implicitHeight: Math.min(500, theme.popupRoom(screen))
     exclusiveZone: 0
     color: "transparent"
@@ -78,11 +78,9 @@ PanelWindow {
         Quickshell.execDetached(["cliphist", "wipe"])
     }
 
-    Rectangle {
+    Sheet {
         anchors.fill: parent
-        radius: 0
-        color: popup.theme.bg
-        border { width: 2; color: popup.theme.surface }
+        theme: popup.theme
 
         ColumnLayout {
             anchors { fill: parent; margins: 12 }
@@ -96,7 +94,7 @@ PanelWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 38
-                    radius: 0
+                    radius: popup.theme.corner
                     color: popup.theme.surface
                     border { width: 1; color: search.activeFocus ? popup.theme.accent : "transparent" }
 
@@ -105,7 +103,7 @@ PanelWindow {
                         anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
                         text: "󰅌"
                         color: popup.theme.dim
-                        font { family: popup.theme.font; pixelSize: 16 }
+                        font { family: popup.theme.icons; pixelSize: 16 }
                     }
 
                     TextInput {
@@ -114,7 +112,7 @@ PanelWindow {
                                   verticalCenter: parent.verticalCenter }
                         color: popup.theme.fg
                         selectionColor: popup.theme.accent
-                        font { family: popup.theme.font; pixelSize: 14 }
+                        font { family: popup.theme.font; pixelSize: 16 }
                         clip: true
                         onTextChanged: list.currentIndex = 0
 
@@ -141,14 +139,14 @@ PanelWindow {
                 Rectangle {
                     implicitWidth: 38
                     implicitHeight: 38
-                    radius: 0
+                    radius: popup.theme.corner
                     color: wipeArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
 
                     Text {
                         anchors.centerIn: parent
                         text: "󰃢"
                         color: popup.theme.red
-                        font { family: popup.theme.font; pixelSize: 16 }
+                        font { family: popup.theme.icons; pixelSize: 16 }
                     }
 
                     MouseArea {
@@ -179,7 +177,7 @@ PanelWindow {
 
                     width: ListView.view.width
                     height: 40
-                    radius: 0
+                    radius: popup.theme.corner
                     color: ListView.isCurrentItem ? popup.theme.surface : "transparent"
 
                     RowLayout {
@@ -189,7 +187,7 @@ PanelWindow {
                         Text {
                             text: row.binary ? "󰋩" : "󰦨"
                             color: popup.theme.dim
-                            font { family: popup.theme.font; pixelSize: 15 }
+                            font { family: popup.theme.icons; pixelSize: 15 }
                         }
 
                         Text {
@@ -200,7 +198,7 @@ PanelWindow {
                             color: popup.theme.fg
                             elide: Text.ElideRight
                             maximumLineCount: 1
-                            font { family: popup.theme.font; pixelSize: 13 }
+                            font { family: popup.theme.font; pixelSize: 15 }
                         }
 
                         // Delete button (shown on the hovered/selected row; easy to tap on the Deck)
@@ -208,7 +206,7 @@ PanelWindow {
                             visible: row.ListView.isCurrentItem
                             text: "󰅖"
                             color: delArea.containsMouse ? popup.theme.red : popup.theme.dim
-                            font { family: popup.theme.font; pixelSize: 15 }
+                            font { family: popup.theme.icons; pixelSize: 15 }
 
                             MouseArea {
                                 id: delArea
@@ -233,7 +231,7 @@ PanelWindow {
                     visible: list.count === 0
                     text: lister.running ? "Loading…" : "Clipboard history is empty"
                     color: popup.theme.dim
-                    font { family: popup.theme.font; pixelSize: 13 }
+                    font { family: popup.theme.font; pixelSize: 15 }
                 }
             }
 
@@ -241,7 +239,7 @@ PanelWindow {
                 Layout.alignment: Qt.AlignHCenter
                 text: "Enter copy  ·  Shift+Del remove  ·  Esc close"
                 color: popup.theme.dim
-                font { family: popup.theme.font; pixelSize: 10 }
+                font { family: popup.theme.font; pixelSize: 13 }
             }
         }
     }

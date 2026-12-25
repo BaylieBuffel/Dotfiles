@@ -1,5 +1,5 @@
 // Spotify playback on any device of the account (phone, desktop, this one), through `spotifyctl`.
-// One shared instance in shell.qml (`theme.spotify`), used by SpotifyMenu and DeckMenu's music tab.
+// One shared instance in shell.qml (`theme.spotify`), used by SpotifyMenu and QuickPanel's music tab.
 // It only asks Spotify for news while `active`.
 import QtQuick
 import Quickshell

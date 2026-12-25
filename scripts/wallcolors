@@ -5,6 +5,7 @@
     wallcolors --fan-brightness [PERCENT]
                               print the case fans' brightness, or set it and recolour only the
                               fans (saved in ~/.local/state/wallcolors/fan-brightness)
+    wallcolors --lights       only send the colour to the RGB devices again
 
 matugen picks a Material You palette from the image, then this writes:
   ~/.local/state/wallcolors/colors.json   Quickshell bar/menus (watched live)
@@ -20,7 +21,10 @@ and sets the mouse and the case fans (OpenRGB) and the Womier SK80 keyboard
 (sk80ctl) to the wallpaper's accent colour, and the cooler LCD's colours when its menu
 is set to follow the wallpaper (tuflcd), each only if its module was picked in install.sh.  Called by Quickshell whenever the wallpaper changes.
 
-Env overrides: WALLCOLORS_SCHEME (matugen scheme type, default scheme-tonal-spot),
+The colour style and which lights follow the wallpaper are set in the settings menu
+(~/.config/dotfiles/settings.json: scheme, mouseLight, keyboardLight).
+
+Env overrides: WALLCOLORS_SCHEME (matugen scheme type, default: the settings menu's),
 WALLCOLORS_MOUSE / WALLCOLORS_FANS (OpenRGB device names; empty = skip),
 SK80CTL (path to sk80ctl).
 """
@@ -39,7 +43,6 @@ OUT = STATE / "wallcolors"
 REPO = Path(__file__).resolve().parent.parent
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
 WALL_STATE = STATE / "quickshell-minimal/wallpaper"
-SCHEME = os.environ.get("WALLCOLORS_SCHEME", "scheme-tonal-spot")
 MOUSE = os.environ.get("WALLCOLORS_MOUSE", "Glorious Model I")
 # The fans are on the motherboard's ARGB headers (Mystic Light); Static colours every header
 FANS = os.environ.get("WALLCOLORS_FANS", "MSI MAG B650 TOMAHAWK WIFI (MS-7D75)")
@@ -51,6 +54,13 @@ try:
     MODULES = set(json.loads((CONFIG / "dotfiles/modules.json").read_text())["modules"])
 except (OSError, ValueError, KeyError):
     MODULES = set()
+
+# What was changed in Quickshell's settings menu (Settings.qml has the defaults)
+try:
+    SETTINGS = json.loads((CONFIG / "dotfiles/settings.json").read_text())
+except (OSError, ValueError):
+    SETTINGS = {}
+SCHEME = os.environ.get("WALLCOLORS_SCHEME") or SETTINGS.get("scheme", "scheme-tonal-spot")
 
 
 def log(*a):
@@ -69,6 +79,10 @@ def hexc(r, g, b):
 
 def hls_hex(h, l, s):
     return hexc(*colorsys.hls_to_rgb(h % 1, l, s))
+
+
+def mix(a, b, part):
+    return hexc(*(x + (y - x) * part for x, y in zip(rgb(a), rgb(b))))
 
 
 def ansi(hue_deg, sat, light, tint_hue, mix=0.12):
@@ -123,6 +137,11 @@ def build(c):
         "bg": c["surface"], "fg": c["on_surface"], "dim": c["outline"], "accent": c["primary"],
         "surface": c["surface_container_high"], "surface2": c["surface_container_highest"],
         "red": c["error"], "led": led(c["source_color"]),
+        # the bar and its menus: the wallpaper's colour in dark tones instead of grey
+        "sheet": c["on_primary"], "row": c["primary_container"],
+        "rowHover": mix(c["primary_container"], c["primary"], 0.16),
+        "text": c["on_primary_container"], "soft": c["secondary"],
+        "alarm": c["error_container"], "alarmText": c["on_error_container"],
     }
     return shell, term
 
@@ -258,38 +277,49 @@ def apply_fans(color):
 
 
 def apply_rgb(color):
+    def light(name):
+        return color if SETTINGS.get(name, True) else "000000"
     if "mouse-rgb" in MODULES and shutil.which("openrgb") and MOUSE:
-        run(["openrgb", "-d", MOUSE, "-m", "Custom", "-c", color])
+        run(["openrgb", "-d", MOUSE, "-m", "Custom", "-c", light("mouseLight")])
     apply_fans(color)
     if "sk80" in MODULES and Path(SK80CTL).exists():
-        run([SK80CTL, "lighting", "--mode", "static", "--color", color])
+        run([SK80CTL, "lighting", "--mode", "static", "--color", light("keyboardLight")])
+
+
+def saved_led():
+    try:
+        return json.loads((OUT / "colors.json").read_text())["led"]
+    except (OSError, ValueError, KeyError):
+        return "89b4fa"   # Catppuccin blue, like the other fallbacks
+
+
+def locked():
+    OUT.mkdir(parents=True, exist_ok=True)
+    lock = open(OUT / ".lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
 
 
 def fan_brightness(args):
     if args:
-        OUT.mkdir(parents=True, exist_ok=True)
-        lock = open(OUT / ".lock", "w")
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        lock = locked()     # held until this returns
         write(FAN_LEVEL, "%d\n" % max(0, min(100, int(args[0]))))
-        try:
-            color = json.loads((OUT / "colors.json").read_text())["led"]
-        except (OSError, ValueError, KeyError):
-            color = "89b4fa"   # Catppuccin blue, like the other fallbacks
-        apply_fans(color)
+        apply_fans(saved_led())
     print(fan_level())
 
 
 def main():
     if sys.argv[1:2] == ["--fan-brightness"]:
         return fan_brightness(sys.argv[2:])
+    if sys.argv[1:2] == ["--lights"]:
+        lock = locked()
+        return apply_rgb(saved_led())
     image = sys.argv[1] if len(sys.argv) > 1 else (WALL_STATE.read_text().strip() if WALL_STATE.exists() else "")
     if not image or not Path(image).is_file():
         sys.exit(f"wallcolors: no such image: {image!r}")
 
-    OUT.mkdir(parents=True, exist_ok=True)
     # one run at a time: rapid wallpaper clicks queue up instead of fighting over USB
-    lock = open(OUT / ".lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    lock = locked()
 
     colors = matugen(image)
     shell, term = build(colors)

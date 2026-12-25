@@ -1,6 +1,6 @@
 // Notification popups, top right under the bar. They never take keyboard focus.
 // A popup hides after a few seconds (paused while hovered) and stays in the history
-// (NotificationPanel.qml); urgent ones stay until they are clicked or dismissed.
+// (the first tab of QuickPanel.qml); urgent ones stay until they are clicked or dismissed.
 import QtQuick
 import Quickshell
 import Quickshell.Services.Notifications
@@ -13,10 +13,10 @@ PanelWindow {
     property var toasts: []       // Notifications to show, newest first
 
     anchors { top: true; right: true }
-    margins { top: 6; right: 6 }
+    margins { top: 0; right: theme.inset }
     exclusiveZone: 0
     color: "transparent"
-    implicitWidth: 360
+    implicitWidth: 400
     implicitHeight: Math.max(1, column.implicitHeight)
 
     WlrLayershell.layer: WlrLayer.Overlay
@@ -26,37 +26,29 @@ PanelWindow {
     Column {
         id: column
         width: parent.width
-        spacing: 6
+        spacing: popup.theme.gap
 
         Repeater {
             // ScriptModel keeps the existing cards (and their timers) when the list changes
             model: ScriptModel { values: popup.toasts }
 
-            Rectangle {
+            NotificationCard {
                 id: toast
                 required property var modelData
                 width: column.width
-                height: card.implicitHeight + 4
-                radius: 0
-                color: popup.theme.bg
-                border { width: 2; color: card.critical ? popup.theme.red : popup.theme.surface2 }
-
-                NotificationCard {
-                    id: card
-                    anchors { fill: parent; margins: 2 }
-                    theme: popup.theme
-                    notif: toast.modelData
-                    buttonColor: popup.theme.surface2
-                    color: hovered ? popup.theme.surface : popup.theme.bg
-                    onClicked: popup.theme.hideToast(toast.modelData)
-                }
+                theme: popup.theme
+                notif: modelData
+                radius: popup.theme.corner
+                // on the wallpaper, not in a menu: no lighter than the menus themselves
+                color: critical ? popup.theme.alarm : hovered ? popup.theme.surface : popup.theme.sheet
+                onClicked: popup.theme.hideToast(modelData)
 
                 Timer {
                     id: timer
                     // expireTimeout is in ms: -1 = up to us, 0 = never
                     readonly property real wanted: toast.modelData?.expireTimeout ?? -1
                     interval: wanted > 0 ? Math.max(2000, Math.min(wanted, 30000)) : 6000
-                    running: popup.visible && !card.hovered && !card.critical && wanted !== 0
+                    running: popup.visible && !toast.hovered && !toast.critical && wanted !== 0
                     onTriggered: popup.theme.hideToast(toast.modelData)
                 }
 

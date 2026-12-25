@@ -1,6 +1,6 @@
-// Start menu: app search + launcher, with power buttons at the bottom.
+// Start menu: apps and settings to search through, with power buttons at the bottom.
 // Apps are ordered by how often they were launched from this menu, and can be
-// filtered by category (Tab / Shift+Tab, or tap a chip).
+// filtered by category (Tab / Shift+Tab, or tap one).
 // Opened from the bar button, SUPER+Space, the Deck's Steam button (scripts/deckbuttons), or `qs -c minimal ipc call menu toggle`.
 import QtQuick
 import QtQuick.Layouts
@@ -18,9 +18,8 @@ PanelWindow {
     signal closeRequested()
 
     anchors { top: true; left: true }
-    margins { top: 6; left: 8 }
-    implicitWidth: 380
-    implicitHeight: Math.min(580, theme.popupRoom(screen))
+    implicitWidth: 440
+    implicitHeight: Math.min(720, theme.popupRoom(screen))
     exclusiveZone: 0
     color: "transparent"
 
@@ -68,15 +67,15 @@ PanelWindow {
 
     // ---- Categories (freedesktop main categories) ----
     readonly property var categoryDefs: [
-        { id: "all",         label: "All",         icon: "󰀻", cats: [] },
-        { id: "games",       label: "Games",       icon: "󰊗", cats: ["Game"] },
-        { id: "development", label: "Development", icon: "󰅩", cats: ["Development"] },
-        { id: "internet",    label: "Internet",    icon: "󰖟", cats: ["Network"] },
-        { id: "media",       label: "Media",       icon: "󰝚", cats: ["AudioVideo", "Audio", "Video"] },
-        { id: "graphics",    label: "Graphics",    icon: "󰋩", cats: ["Graphics"] },
-        { id: "office",      label: "Office",      icon: "󰈙", cats: ["Office"] },
-        { id: "utilities",   label: "Utilities",   icon: "󰓫", cats: ["Utility"] },
-        { id: "system",      label: "System",      icon: "󰒓", cats: ["System", "Settings"] },
+        { id: "all",         label: "All", cats: [] },
+        { id: "games",       label: "Games", cats: ["Game"] },
+        { id: "development", label: "Development", cats: ["Development"] },
+        { id: "internet",    label: "Internet", cats: ["Network"] },
+        { id: "media",       label: "Media", cats: ["AudioVideo", "Audio", "Video"] },
+        { id: "graphics",    label: "Graphics", cats: ["Graphics"] },
+        { id: "office",      label: "Office", cats: ["Office"] },
+        { id: "utilities",   label: "Utilities", cats: ["Utility"] },
+        { id: "system",      label: "System", cats: ["System", "Settings"] },
     ]
     property string category: "all"
 
@@ -121,8 +120,15 @@ PanelWindow {
         })
     }
 
+    // Settings with that name come after the apps
+    readonly property var entries: apps.map(app => ({ app }))
+        .concat(category === "all" && search.text.trim().length > 1 ? theme.settingsModel.search(search.text).slice(0, 8) : [])
+
+    function open(entry) {
+        if (entry?.app) launch(entry.app)
+        else if (entry) theme.openSettings(entry.section.id, screen.name)
+    }
     function launch(app) {
-        if (!app) return
         recordLaunch(app)
         if (app.runInTerminal)
             Quickshell.execDetached(["kitty", "-e", ...app.command])
@@ -131,223 +137,147 @@ PanelWindow {
         closeRequested()
     }
 
-    function run(cmd) {
-        Quickshell.execDetached(cmd)
-        closeRequested()
-    }
-
-    Rectangle {
+    Sheet {
         anchors.fill: parent
-        radius: 0
-        color: menu.theme.bg
-        border { width: 2; color: menu.theme.surface }
+        theme: menu.theme
+        roundLeft: false
 
-        ColumnLayout {
-            anchors { fill: parent; margins: 12 }
-            spacing: 10
+        TextInput {
+            id: search
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16; topMargin: 18 }
+            color: menu.theme.fg
+            selectionColor: menu.theme.accent
+            selectedTextColor: menu.theme.bg
+            font { family: menu.theme.font; pixelSize: 30; weight: Font.Medium }
+            clip: true
+            onTextChanged: { list.currentIndex = 0; list.positionViewAtBeginning() }
 
-            // Search box
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 38
-                radius: 0
-                color: menu.theme.surface
-                border { width: 1; color: search.activeFocus ? menu.theme.accent : "transparent" }
-
-                Text {
-                    id: searchIcon
-                    anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
-                    text: "󰍉"
-                    color: menu.theme.dim
-                    font { family: menu.theme.font; pixelSize: 16 }
-                }
-
-                TextInput {
-                    id: search
-                    anchors { left: searchIcon.right; right: parent.right; leftMargin: 10; rightMargin: 12
-                              verticalCenter: parent.verticalCenter }
-                    color: menu.theme.fg
-                    selectionColor: menu.theme.accent
-                    font { family: menu.theme.font; pixelSize: 14 }
-                    clip: true
-                    onTextChanged: list.currentIndex = 0
-
-                    Text {
-                        visible: !search.text
-                        text: "Search apps…"
-                        color: menu.theme.dim
-                        font: search.font
-                    }
-
-                    Keys.onEscapePressed: menu.closeRequested()
-                    Keys.onReturnPressed: menu.launch(menu.apps[list.currentIndex])
-                    Keys.onEnterPressed: menu.launch(menu.apps[list.currentIndex])
-                    Keys.onDownPressed: list.incrementCurrentIndex()
-                    Keys.onUpPressed: list.decrementCurrentIndex()
-                    Keys.onTabPressed: menu.cycleCategory(1)
-                    Keys.onBacktabPressed: menu.cycleCategory(-1)
-                }
+            Text {
+                visible: !search.text
+                text: "Search apps and settings"
+                color: menu.theme.dim
+                font: search.font
             }
 
-            // Category chips (swipe sideways on the Deck if they don't all fit)
-            ListView {
-                id: chips
-                Layout.fillWidth: true
-                implicitHeight: 28
-                orientation: ListView.Horizontal
-                spacing: 6
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: menu.categories
+            Keys.onEscapePressed: menu.closeRequested()
+            Keys.onReturnPressed: menu.open(menu.entries[list.currentIndex])
+            Keys.onEnterPressed: menu.open(menu.entries[list.currentIndex])
+            Keys.onDownPressed: list.incrementCurrentIndex()
+            Keys.onUpPressed: list.decrementCurrentIndex()
+            Keys.onTabPressed: menu.cycleCategory(1)
+            Keys.onBacktabPressed: menu.cycleCategory(-1)
+        }
 
-                delegate: Rectangle {
-                    id: chip
-                    required property var modelData
-                    readonly property bool active: menu.category === modelData.id
-                    width: chipRow.implicitWidth + 20
-                    height: 28
-                    radius: 0
-                    color: active ? menu.theme.accent : chipArea.containsMouse ? menu.theme.surface2 : menu.theme.surface
+        // Categories (swipe sideways on the Deck if they don't all fit)
+        ListView {
+            id: chips
+            anchors { left: parent.left; right: parent.right; top: search.bottom; topMargin: 12; leftMargin: 4; rightMargin: menu.theme.inset }
+            height: 44
+            orientation: ListView.Horizontal
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: menu.categories
 
-                    Row {
-                        id: chipRow
-                        anchors.centerIn: parent
-                        spacing: 6
-                        Text {
-                            text: chip.modelData.icon
-                            color: chip.active ? menu.theme.bg : menu.theme.fg
-                            font { family: menu.theme.font; pixelSize: 13 }
-                        }
-                        Text {
-                            text: chip.modelData.label
-                            color: chip.active ? menu.theme.bg : menu.theme.fg
-                            font { family: menu.theme.font; pixelSize: 12; bold: chip.active }
-                        }
-                    }
-
-                    MouseArea {
-                        id: chipArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: menu.category = chip.modelData.id
-                    }
-                }
-            }
-
-            // App list
-            ListView {
-                id: list
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                spacing: 2
-                model: menu.apps
-                highlightMoveDuration: 0
-                boundsBehavior: Flickable.StopAtBounds   // feels right with touch on the Deck
-
-                delegate: Rectangle {
-                    id: row
-                    required property var modelData
-                    required property int index
-                    width: ListView.view.width
-                    height: 44
-                    radius: 0
-                    color: ListView.isCurrentItem ? menu.theme.surface : "transparent"
-
-                    RowLayout {
-                        anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
-                        spacing: 12
-
-                        IconImage {
-                            implicitSize: 28
-                            source: Quickshell.iconPath(row.modelData.icon, "application-x-executable")
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Text {
-                                Layout.fillWidth: true
-                                text: row.modelData.name
-                                color: menu.theme.fg
-                                elide: Text.ElideRight
-                                font { family: menu.theme.font; pixelSize: 13; bold: true }
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                visible: text !== ""
-                                text: row.modelData.genericName || row.modelData.comment || ""
-                                color: menu.theme.dim
-                                elide: Text.ElideRight
-                                font { family: menu.theme.font; pixelSize: 11 }
-                            }
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onEntered: list.currentIndex = row.index
-                        onClicked: menu.launch(row.modelData)
-                    }
-                }
+            delegate: Rectangle {
+                id: chip
+                required property var modelData
+                readonly property bool active: menu.category === modelData.id
+                width: chipText.implicitWidth + 24
+                height: 44
+                radius: menu.theme.corner
+                color: active ? menu.theme.accent : chipArea.containsMouse ? menu.theme.surface : "transparent"
 
                 Text {
+                    id: chipText
                     anchors.centerIn: parent
-                    visible: list.count === 0
-                    text: "No apps found"
-                    color: menu.theme.dim
-                    font { family: menu.theme.font; pixelSize: 13 }
+                    text: chip.modelData.label
+                    color: chip.active ? menu.theme.bg : menu.theme.fg
+                    font { family: menu.theme.font; pixelSize: 16; weight: Font.Medium }
+                }
+                MouseArea {
+                    id: chipArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: menu.category = chip.modelData.id
                 }
             }
+        }
 
-            // Power row
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
+        ListView {
+            id: list
+            anchors { left: parent.left; right: parent.right; top: chips.bottom; bottom: power.top
+                      leftMargin: menu.theme.inset; rightMargin: menu.theme.inset; topMargin: 10; bottomMargin: 8 }
+            clip: true
+            model: menu.entries
+            highlightMoveDuration: 0
+            boundsBehavior: Flickable.StopAtBounds   // feels right with touch on the Deck
 
-                Repeater {
-                    model: [
-                        { icon: "󰍃", label: "Log out",  cmd: ["hyprctl", "dispatch", "hl.dsp.exit()"] },
-                        { icon: "󰒲", label: "Sleep",    cmd: ["systemctl", "suspend"] },
-                        { icon: "󰜉", label: "Restart",  cmd: ["systemctl", "reboot"] },
-                        { icon: "󰐥", label: "Shut down", cmd: ["systemctl", "poweroff"] },
-                    ]
+            delegate: Rectangle {
+                id: row
+                required property var modelData
+                required property int index
+                readonly property var app: modelData.app ?? null
+                readonly property color ink: ListView.isCurrentItem ? menu.theme.bg : menu.theme.fg
+                width: ListView.view.width
+                height: 52
+                radius: menu.theme.corner
+                color: ListView.isCurrentItem ? menu.theme.accent : "transparent"
 
-                    Rectangle {
-                        id: btn
-                        required property var modelData
+                RowLayout {
+                    anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
+                    spacing: 14
+
+                    IconImage {
+                        visible: !!row.app
+                        implicitSize: 28
+                        source: row.app ? Quickshell.iconPath(row.app.icon, "application-x-executable") : ""
+                    }
+                    Glyph {
+                        visible: !row.app
+                        Layout.preferredWidth: 28
+                        theme: menu.theme; text: "󰒓"; size: 24; color: row.ink
+                    }
+                    Text {
+                        Layout.maximumWidth: 270
+                        text: row.app?.name ?? row.modelData.label
+                        color: row.ink
+                        elide: Text.ElideRight
+                        font { family: menu.theme.font; pixelSize: 17; weight: Font.DemiBold }
+                    }
+                    Text {
                         Layout.fillWidth: true
-                        implicitHeight: 52
-                        radius: 0
-                        color: area.containsMouse ? menu.theme.surface : "transparent"
-
-                        Column {
-                            anchors.centerIn: parent
-                            spacing: 2
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: btn.modelData.icon
-                                color: btn.modelData.label === "Shut down" ? menu.theme.red : menu.theme.fg
-                                font { family: menu.theme.font; pixelSize: 18 }
-                            }
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: btn.modelData.label
-                                color: menu.theme.dim
-                                font { family: menu.theme.font; pixelSize: 10 }
-                            }
-                        }
-
-                        MouseArea {
-                            id: area
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: menu.run(btn.modelData.cmd)
-                        }
+                        text: row.app ? row.app.genericName || row.app.comment || "" : row.modelData.label === row.modelData.section.name ? "Settings" : "Setting in " + row.modelData.section.name
+                        color: row.ListView.isCurrentItem ? row.ink : menu.theme.dim
+                        elide: Text.ElideRight
+                        font { family: menu.theme.font; pixelSize: 16 }
                     }
                 }
+
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    // not onEntered: the list moving under a still mouse shouldn't pick a row
+                    onPositionChanged: list.currentIndex = row.index
+                    onClicked: menu.open(row.modelData)
+                }
             }
+
+            Text {
+                x: 16
+                visible: list.count === 0
+                width: parent.width - 32
+                wrapMode: Text.Wrap
+                text: "No app or setting has that name. Try a shorter word."
+                color: menu.theme.fg
+                font { family: menu.theme.font; pixelSize: 16 }
+            }
+        }
+
+        PowerButtons {
+            id: power
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: menu.theme.inset }
+            menu: QtObject { readonly property var theme: menu.theme; readonly property Item current: null }
+            onDone: menu.closeRequested()
         }
     }
 }

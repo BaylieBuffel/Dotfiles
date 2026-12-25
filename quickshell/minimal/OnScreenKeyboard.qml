@@ -172,7 +172,7 @@ PanelWindow {
                 y: modelData.y * area.rowHeight + 2
                 width: modelData.w * area.unit - 4
                 height: area.rowHeight - 4
-                radius: 0
+                radius: keyboard.theme.corner
                 color: lit ? keyboard.theme.accent
                        : hover.hovered || !(modelData.letter || modelData.s || modelData.k === "KEY_SPACE")
                        ? keyboard.theme.surface2 : keyboard.theme.surface
