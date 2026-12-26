@@ -13,6 +13,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import "displays.js" as Displays
 
 Scope {
     id: model
@@ -42,7 +43,12 @@ Scope {
         { id: "network", name: "Network", group: "This computer", page: "NetworkPage.qml", words: "wi-fi wifi wireless internet", rows: [] },
         { id: "bluetooth", name: "Bluetooth", page: "BluetoothPage.qml", words: "pair headphones controller devices", rows: [] },
         { id: "sound", name: "Sound", page: "SoundPage.qml", words: "volume microphone speakers output input audio", rows: [] },
-        { id: "displays", name: "Displays", page: "DisplaysPage.qml", words: "screen monitor resolution", rows: [
+        { id: "displays", name: "Displays", page: "DisplaysPage.qml", words: "screen monitor resolution arrange move position", rows: [
+            { type: "choice", label: "Position", options: [["Left", "left"], ["Right", "right"], ["Above", "above"], ["Below", "below"]],
+              detail: () => otherPlaces.length === 1 ? "Next to " + otherPlaces[0].name : "Next to the others",
+              get: () => place && otherPlaces.length ? Displays.sideOf(place, otherPlaces) : null,
+              set: v => moveMonitors(Displays.arrange(otherPlaces).concat([Displays.toSide(place, Displays.arrange(otherPlaces), v)])),
+              when: () => otherPlaces.length > 0 },
             { type: "choice", label: "Refresh rate", options: () => rateOptions, detail: "Asks if you want to keep it",
               get: () => monitorSetting("mode"), set: v => tryMonitor("mode", v), when: () => rateOptions.length > 0 },
             { type: "choice", label: "Size of everything", options: () => scaleOptions,
@@ -145,7 +151,7 @@ Scope {
     }
 
     // ---- Displays ----
-    property var monitors: []           // from hyprctl, left to right
+    property var monitors: []           // from hyprctl, by name
     property string picked: ""          // name of the monitor the rows are about
     readonly property var monitor: monitors.find(m => m.name === picked) ?? monitors[0] ?? null
     property int secondsLeft: 0         // until a display setting goes back
@@ -162,7 +168,7 @@ Scope {
         command: ["hyprctl", "monitors", "-j"]
         stdout: StdioCollector {
             onStreamFinished: {
-                try { model.monitors = JSON.parse(text).sort((a, b) => a.x - b.x) } catch (e) { console.warn("monitors:", e) }
+                try { model.monitors = JSON.parse(text).sort((a, b) => a.name < b.name ? -1 : 1) } catch (e) { console.warn("monitors:", e) }
             }
         }
     }
@@ -205,20 +211,43 @@ Scope {
         const hz = Math.round(Number((wanted?.mode ?? modeText(m)).split("@")[1]))
         return (rateOptions.find(o => Math.round(Number(o[1].split("@")[1])) === hz) ?? [])[1] ?? null
     }
-    // Hyprland gets the change at once, but it is only saved by keepMonitors()
+    // hyprctl rounds the scale to 2 decimals
+    function scaleOf(m) {
+        const wanted = (settings.trial ?? settings.get("monitors"))[m.name]?.scale
+        if (wanted && Math.abs(wanted - m.scale) < 0.01) return wanted
+        return [-1, 0, 1].map(d => Math.round(m.scale * 120) + d)
+            .filter(k => m.width * 120 % k === 0 && m.height * 120 % k === 0)
+            .sort((a, b) => Math.abs(a / 120 - m.scale) - Math.abs(b / 120 - m.scale)).map(k => k / 120)[0] ?? m.scale
+    }
+    // Their places next to each other (displays.js), with changes hyprctl hasn't been asked about yet
+    readonly property var places: monitors.map(m => {
+        const wanted = (settings.trial ?? settings.get("monitors"))[m.name]
+        const [, x, y] = wanted?.position?.match(/^(-?\d+)x(-?\d+)$/) ?? [0, m.x, m.y]
+        const scale = wanted?.scale ?? scaleOf(m)
+        const [wide, high] = m.transform % 2 ? [m.height, m.width] : [m.width, m.height]
+        return { name: m.name, x: Number(x), y: Number(y), w: Math.round(wide / scale), h: Math.round(high / scale), pixels: wide + " × " + high }
+    })
+    readonly property var place: places.find(p => p.name === monitor?.name) ?? null
+    readonly property var otherPlaces: places.filter(p => p !== place)
+
+    function moveMonitors(moved) {
+        const all = Displays.fromZero(moved), before = Displays.fromZero(places)
+        if (before.some(p => { const q = all.find(q => q.name === p.name); return q.x !== p.x || q.y !== p.y })) tryMonitors(all)
+    }
     function tryMonitor(key, value) {
+        const scale = key === "scale" ? value : (settings.trial ?? settings.get("monitors"))[monitor.name]?.scale ?? scaleOf(monitor)
+        const [wide, high] = monitor.transform % 2 ? [monitor.height, monitor.width] : [monitor.width, monitor.height]
+        tryMonitors(Displays.fromZero(Displays.resize(places, monitor.name, Math.round(wide / scale), Math.round(high / scale))), key, value)
+    }
+    // Hyprland gets the change at once, but it is only saved by keepMonitors()
+    function tryMonitors(at, key, value) {
         const wanted = settings.trial ?? settings.get("monitors")
         const all = {}
-        let x = null
         for (const m of monitors) {
-            const now = wanted[m.name] ?? { mode: modeText(m), scale: m.scale }
-            const next = { mode: now.mode, scale: now.scale, transform: m.transform }
-            if (m.name === monitor.name) next[key] = value
-            // keep them next to each other when one gets wider or narrower
-            if (x === null) x = m.x
-            next.position = monitors.length > 1 ? x + "x" + m.y : "auto"
-            x += Math.round((m.transform % 2 ? m.height : m.width) / next.scale)
-            all[m.name] = next
+            const now = wanted[m.name], spot = at.find(p => p.name === m.name)
+            all[m.name] = { mode: now?.mode ?? modeText(m), scale: now?.scale ?? scaleOf(m), transform: m.transform,
+                            position: monitors.length > 1 ? spot.x + "x" + spot.y : "auto" }
+            if (key && m.name === monitor.name) all[m.name][key] = value
         }
         settings.trial = all
         secondsLeft = 15
