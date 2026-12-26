@@ -83,7 +83,7 @@ Menu rows are `MenuRow` (base), `SwitchRow`, `LevelRow` and `ChoiceRow`, inside 
 `Settings.qml` stores changes in `~/.config/dotfiles/settings.json` (only what differs from its `defaults`, so changing a default in the repo still works for untouched settings; the Hyprland ones there must match the `hypr/*.lua` files). Read with `theme.settings.get(key)`. The keys in `forHyprland` and `monitors` are also written to `settings.lua`, applied by `hypr/settings.lua`, followed by `hyprctl reload`. `wallcolors` reads `scheme`, `mouseLight` and `keyboardLight` from the JSON.
 
 - Blur is Hyprland's: `hypr/settings.lua` adds a layer rule for the bar and the menus once either is transparent. A new menu's namespace must be added to it.
-- Display changes are only in `settings.lua` (`trial`) until they are kept, and go back after 15 s; monitors are laid out next to each other again when their width changes.
+- Display changes are only in `settings.lua` (`trial`) until they are kept, and go back after 15 s; `DisplaysPage` moves monitors by dragging, the Position row does it without a mouse. `displays.js` keeps them against each other without gaps (the mouse can't cross those), also when their size changes. `hyprctl` rounds scales to 2 decimals, so use `scaleOf`.
 - Modules: read with `install.sh --json`, applied by running `install.sh --modules` in kitty. Updates: `git fetch` in the repo, `checkupdates` (pacman-contrib) and `qs-rebuild --check`; updating runs in kitty too.
 - Turning the screen off and sleeping when idle: two `IdleMonitor`s in `shell.qml`, off by default (no hypridle).
 - The Deck's power button bind calls `power button`, which sleeps, shuts down or opens the quick access panel; it falls back to `systemctl suspend` when Quickshell isn't running.
