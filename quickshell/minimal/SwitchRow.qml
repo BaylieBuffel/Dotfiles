@@ -15,6 +15,7 @@ MenuRow {
     property bool toggle: false
     property bool checked: false
     property bool more: false
+    property string moreIcon: "󰅂"
     signal moreClicked()
 
     implicitHeight: Math.max(theme.rowHeight, wrap ? texts.implicitHeight + 18 : 0)
@@ -61,7 +62,7 @@ MenuRow {
             visible: row.more
             implicitWidth: 44
             Layout.fillHeight: true
-            Glyph { anchors.centerIn: parent; theme: row.theme; text: "󰅂"; size: 22; color: row.ink }
+            Glyph { anchors.centerIn: parent; theme: row.theme; text: row.moreIcon; size: 22; color: row.ink }
             MouseArea {
                 anchors.fill: parent
                 enabled: row.toggle

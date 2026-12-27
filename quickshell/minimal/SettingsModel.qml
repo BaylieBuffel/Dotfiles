@@ -3,6 +3,7 @@
 //   level    get/set, from, to, step, text(value)
 //   toggle   get/set
 //   choice   get/set, options: [[name, value], ...] or a function returning them
+//   list     the same as a choice, for more options than fit in a row: they open below it
 //   action   value() on the right, run()
 //   head     a heading
 // `detail` can be a function too, and `when` hides a row. A section's `page` is a QML file with rows of
@@ -49,10 +50,12 @@ Scope {
               get: () => place && otherPlaces.length ? Displays.sideOf(place, otherPlaces) : null,
               set: v => moveMonitors(Displays.arrange(otherPlaces).concat([Displays.toSide(place, Displays.arrange(otherPlaces), v)])),
               when: () => otherPlaces.length > 0 },
+            { type: "list", label: "Resolution", options: () => sizeOptions, detail: "Asks if you want to keep it",
+              get: () => monitor ? sizeText(monitor) : null, set: v => tryResolution(v), when: () => sizeOptions.length > 1 },
             { type: "choice", label: "Refresh rate", options: () => rateOptions, detail: "Asks if you want to keep it",
-              get: () => monitorSetting("mode"), set: v => tryMonitor("mode", v), when: () => rateOptions.length > 0 },
+              get: () => monitorSetting("mode"), set: v => tryMonitor({ mode: v }), when: () => rateOptions.length > 0 },
             { type: "choice", label: "Size of everything", options: () => scaleOptions,
-              get: () => monitorSetting("scale"), set: v => tryMonitor("scale", v), when: () => scaleOptions.length > 0 },
+              get: () => monitorSetting("scale"), set: v => tryMonitor({ scale: v }), when: () => scaleOptions.length > 0 },
             { type: "level", label: "Brightness", from: 10, to: 100, step: 5, text: percent,
               get: () => theme.brightness, set: v => theme.setBrightness(v), when: () => theme.brightnessMax > 0 },
             { type: "level", label: "Monitor brightness", from: 0, to: 100, step: 5, text: percent,
@@ -175,27 +178,37 @@ Scope {
     Timer { id: monitorSettle; interval: 1500; onTriggered: monitorReader.running = true }
 
     function modeText(m) { return m.width + "x" + m.height + "@" + m.refreshRate.toFixed(2) }
-    readonly property var rateOptions: {
-        const m = monitor
-        if (!m) return []
+    function sizeText(m) { return m.width + "x" + m.height }
+    // The monitor's modes with this resolution, slowest first: [[Hz, mode], ...]
+    function ratesOf(m, size) {
         const rates = {}
         for (const mode of (m.availableModes ?? [])) {
-            const [, size, rate] = mode.match(/^(\d+x\d+)@([\d.]+)Hz$/) ?? []
-            if (size === m.width + "x" + m.height) rates[Math.round(Number(rate))] = size + "@" + rate
+            const [, s, rate] = mode.match(/^(\d+x\d+)@([\d.]+)Hz$/) ?? []
+            if (s === size) rates[Math.round(Number(rate))] = size + "@" + rate
         }
-        // the 5 fastest: some monitors list a dozen
-        return Object.entries(rates).sort((a, b) => a[0] - b[0]).slice(-5).map(([hz, mode]) => [hz + " Hz", mode])
+        return Object.entries(rates).map(([hz, mode]) => [Number(hz), mode]).sort((a, b) => a[0] - b[0])
     }
+    // Largest first, without the ones too small for the menus. Named as you see them, so turned with the monitor.
+    readonly property var sizeOptions: {
+        const m = monitor
+        if (!m) return []
+        const sizes = [...new Set((m.availableModes ?? []).map(mode => mode.split("@")[0]))].map(s => s.split("x").map(Number))
+        return sizes.filter(([w, h]) => Math.min(w, h) >= 720 || (w === m.width && h === m.height))
+            .sort((a, b) => b[0] * b[1] - a[0] * a[1] || b[0] - a[0])
+            .map(([w, h]) => [m.transform % 2 ? h + " × " + w : w + " × " + h, w + "x" + h])
+    }
+    // the 5 fastest: some monitors list a dozen
+    readonly property var rateOptions: monitor ? ratesOf(monitor, sizeText(monitor)).slice(-5).map(([hz, mode]) => [hz + " Hz", mode]) : []
     // Hyprland only takes scales (in steps of 1/120) that leave whole pixels
+    function scaleFits(w, h, k) { return w * 120 % k === 0 && h * 120 % k === 0 }
     readonly property var scaleOptions: {
         const m = monitor
         if (!m) return []
-        const fits = k => m.width * 120 % k === 0 && m.height * 120 % k === 0
         const found = []
         for (const wanted of [120, 150, 180, 240]) {
             let best = 0
             for (let k = wanted - 20; k <= wanted + 20; k++)
-                if (k >= 120 && fits(k) && Math.abs(k - wanted) < Math.abs(best - wanted)) best = k
+                if (k >= 120 && scaleFits(m.width, m.height, k) && Math.abs(k - wanted) < Math.abs(best - wanted)) best = k
             if (best && !found.includes(best)) found.push(best)
         }
         return found.map(k => [Math.round(k / 1.2) + "%", k / 120])
@@ -216,7 +229,7 @@ Scope {
         const wanted = (settings.trial ?? settings.get("monitors"))[m.name]?.scale
         if (wanted && Math.abs(wanted - m.scale) < 0.01) return wanted
         return [-1, 0, 1].map(d => Math.round(m.scale * 120) + d)
-            .filter(k => m.width * 120 % k === 0 && m.height * 120 % k === 0)
+            .filter(k => scaleFits(m.width, m.height, k))
             .sort((a, b) => Math.abs(a / 120 - m.scale) - Math.abs(b / 120 - m.scale)).map(k => k / 120)[0] ?? m.scale
     }
     // Their places next to each other (displays.js), with changes hyprctl hasn't been asked about yet
@@ -234,27 +247,54 @@ Scope {
         const all = Displays.fromZero(moved), before = Displays.fromZero(places)
         if (before.some(p => { const q = all.find(q => q.name === p.name); return q.x !== p.x || q.y !== p.y })) tryMonitors(all)
     }
-    function tryMonitor(key, value) {
-        const scale = key === "scale" ? value : (settings.trial ?? settings.get("monitors"))[monitor.name]?.scale ?? scaleOf(monitor)
-        const [wide, high] = monitor.transform % 2 ? [monitor.height, monitor.width] : [monitor.width, monitor.height]
-        tryMonitors(Displays.fromZero(Displays.resize(places, monitor.name, Math.round(wide / scale), Math.round(high / scale))), key, value)
+    // `change` has a new mode and/or scale for the picked monitor
+    function tryMonitor(change) {
+        const m = monitor
+        const scale = change.scale ?? scaleOf(m)
+        const [w, h] = (change.mode ?? modeText(m)).split("@")[0].split("x").map(Number)
+        const [wide, high] = m.transform % 2 ? [h, w] : [w, h]
+        tryMonitors(Displays.fromZero(Displays.resize(places, m.name, Math.round(wide / scale), Math.round(high / scale))), change)
+    }
+    // At the same refresh rate if it has that, else its fastest, and with the nearest scale that fits
+    function tryResolution(size) {
+        const m = monitor
+        if (size === sizeText(m)) return
+        const rates = ratesOf(m, size), hz = Math.round(m.refreshRate)
+        const [w, h] = size.split("x").map(Number)
+        const old = scaleOf(m) * 120
+        let scale = 120
+        for (let k = 60; k <= 480; k++)
+            if (scaleFits(w, h, k) && Math.abs(k - old) < Math.abs(scale - old)) scale = k
+        tryMonitor({ mode: (rates.find(r => r[0] === hz) ?? rates[rates.length - 1])[1], scale: scale / 120 })
     }
     // Hyprland gets the change at once, but it is only saved by keepMonitors()
-    function tryMonitors(at, key, value) {
+    property var monitorsBefore: []
+    function tryMonitors(at, change) {
         const wanted = settings.trial ?? settings.get("monitors")
         const all = {}
         for (const m of monitors) {
             const now = wanted[m.name], spot = at.find(p => p.name === m.name)
             all[m.name] = { mode: now?.mode ?? modeText(m), scale: now?.scale ?? scaleOf(m), transform: m.transform,
                             position: monitors.length > 1 ? spot.x + "x" + spot.y : "auto" }
-            if (key && m.name === monitor.name) all[m.name][key] = value
+            if (m.name === monitor.name) Object.assign(all[m.name], change)
         }
+        if (!settings.trial) monitorsBefore = monitors
         settings.trial = all
+        // The rows are right at once; monitorSettle asks hyprctl what it became
+        if (change) monitors = monitors.map(m => {
+            if (m.name !== monitor.name) return m
+            const [w, h, hz] = all[m.name].mode.split(/[x@]/).map(Number)
+            return Object.assign({}, m, { width: w, height: h, refreshRate: hz, scale: all[m.name].scale })
+        })
         secondsLeft = 15
         monitorSettle.restart()
     }
     function keepMonitors() { settings.set("monitors", settings.trial); settings.trial = null; secondsLeft = 0 }
-    function dropMonitors() { settings.trial = null; secondsLeft = 0; monitorSettle.restart() }
+    function dropMonitors() {
+        settings.trial = null; secondsLeft = 0
+        monitors = monitorsBefore
+        monitorSettle.restart()
+    }
     Timer {
         running: model.secondsLeft > 0
         interval: 1000; repeat: true

@@ -88,6 +88,44 @@ ColumnLayout {
         }
     }
     Component {
+        id: listRow
+        ColumnLayout {
+            id: list
+            property var row
+            property bool unfolded: false
+            readonly property var pairs: page.call(row.options)
+            readonly property var now: row.get()
+            spacing: page.theme.gap
+            SwitchRow {
+                id: listHead
+                menu: page.menu
+                title: list.row.label
+                detail: page.call(list.row.detail)
+                value: list.pairs.find(o => o[1] === list.now)?.[0] ?? ""
+                more: true
+                moreIcon: list.unfolded ? "󰅃" : "󰅀"
+                onClicked: list.unfolded = !list.unfolded
+            }
+            Repeater {
+                model: list.unfolded ? list.pairs : []
+                SwitchRow {
+                    required property var modelData
+                    menu: page.menu
+                    Layout.leftMargin: 24
+                    title: modelData[0]
+                    on: modelData[1] === list.now
+                    onClicked: {
+                        const row = list.row, value = modelData[1]
+                        if (page.menu.current) page.menu.current = listHead     // this one is gone after folding
+                        page.menu.contentY = 0      // where it asks to keep a display setting
+                        list.unfolded = false
+                        row.set(value)
+                    }
+                }
+            }
+        }
+    }
+    Component {
         id: actionRow
         SwitchRow {
             property var row
@@ -137,7 +175,7 @@ ColumnLayout {
             required property var modelData
             Layout.fillWidth: true
             visible: page.model.shown(modelData)
-            sourceComponent: ({ head: headRow, level: levelRow, toggle: toggleRow, choice: choiceRow, action: actionRow })[modelData.type]
+            sourceComponent: ({ head: headRow, level: levelRow, toggle: toggleRow, choice: choiceRow, list: listRow, action: actionRow })[modelData.type]
             onLoaded: item.row = modelData
         }
     }
