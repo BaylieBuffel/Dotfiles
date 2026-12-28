@@ -170,7 +170,7 @@ PanelWindow {
         }
         Label {
             anchors.verticalCenter: parent.verticalCenter
-            text: Qt.formatDateTime(bar.theme.now, "HH:mm")
+            text: Qt.formatDateTime(bar.theme.now, bar.theme.timeFormat)
             font { pixelSize: 19; weight: Font.DemiBold; features: ({ tnum: 1 }) }
         }
     }

@@ -93,12 +93,14 @@ Scope {
             toggle("animations", "Animations"),
             toggle("visualizer", "Music bars on the wallpaper"),
         ] },
-        { id: "bar", name: "Bar", words: "top panel", rows: [
+        { id: "bar", name: "Bar", words: "top panel clock time", rows: [
             head("Show on the bar"),
             toggle("barSong", "Playing song"),
             toggle("barDate", "Date"),
             toggle("barTray", "App icons", "Apps that keep running in the background"),
             toggle("barMemory", "Memory"),
+            head("Clock"),
+            toggle("clock12", "12-hour clock", "3:05 PM instead of 15:05, also on notifications"),
         ] },
         { id: "modules", name: "Modules", words: "features install", rows: moduleRows },
         { id: "shortcuts", name: "Shortcuts", words: "keybinds keys keyboard change", editor: true, rows: [] },

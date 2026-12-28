@@ -143,6 +143,7 @@ ShellRoot {
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
     readonly property date now: clock.date
+    readonly property string timeFormat: settings.get("clock12") ? "h:mm AP" : "HH:mm"
 
     // ---- Memory usage (bar widget) ----
     // MemAvailable is what is actually free for apps (counts reclaimable cache), like `free`'s "available".
@@ -491,7 +492,7 @@ ShellRoot {
         const t = n ? notificationTimes[n.id] : null
         if (!t) return ""
         const min = Math.floor((clock.date - t) / 60000)
-        return min < 1 ? "now" : min < 60 ? min + "m" : Qt.formatDateTime(t, min < 720 ? "HH:mm" : "ddd HH:mm")
+        return min < 1 ? "now" : min < 60 ? min + "m" : Qt.formatDateTime(t, min < 720 ? timeFormat : "ddd " + timeFormat)
     }
     // The history is the first tab of the quick access panel
     property int panelTab: 1
