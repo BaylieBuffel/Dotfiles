@@ -6,7 +6,7 @@
                               print the case fans' brightness, or set it and recolour only the
                               fans (saved in ~/.local/state/wallcolors/fan-brightness)
     wallcolors --lights       only send the colour to the RGB devices again
-    wallcolors --login        only update the login screen
+    wallcolors --login        only update the login screen, the boot menu and the boot screen
 
 matugen picks a Material You palette from the image, then this writes:
   ~/.local/state/wallcolors/colors.json   Quickshell bar/menus (watched live)
@@ -20,6 +20,7 @@ matugen picks a Material You palette from the image, then this writes:
   ~/.config/luciole/colors.toml           Luciole file manager (live)
   /var/lib/dotfiles-login/                SDDM login screen: a copy of the wallpaper, and its
                                           colours with the look from the settings menu
+  /var/lib/dotfiles-boot/                 Limine's menu, boot and shutdown screen (by bootart)
 and sets the mouse and the case fans (OpenRGB) and the Womier SK80 keyboard
 (sk80ctl) to the wallpaper's accent colour, and the cooler LCD's colours when its menu
 is set to follow the wallpaper (tuflcd), each only if its module was picked in install.sh.  Called by Quickshell whenever the wallpaper changes.
@@ -263,6 +264,15 @@ def login_screen(image, shell):
         log("login screen:", e)
 
 
+BOOT = Path("/var/lib/dotfiles-boot")       # made by the boot-screen module
+
+
+def boot_screen(image):
+    """bootart reads the colours from colors.json; systemd then has root copy what it drew."""
+    if "boot-screen" in MODULES and os.access(BOOT, os.W_OK):
+        run([str(REPO / "scripts/bootart"), str(image)])
+
+
 # ---------- writers ----------
 def write(path, text):
     """Write only when the content changed; returns True if it did."""
@@ -353,7 +363,8 @@ def main():
         lock = locked()
         try:
             shell = json.loads((OUT / "colors.json").read_text())
-            return login_screen(saved_wallpaper(), shell)
+            login_screen(saved_wallpaper(), shell)
+            return boot_screen(saved_wallpaper())
         except (OSError, ValueError, KeyError) as e:
             sys.exit(f"wallcolors: no colours yet: {e}")
     image = sys.argv[1] if len(sys.argv) > 1 else saved_wallpaper()
@@ -378,6 +389,7 @@ def main():
 
     theme_apps(colors)
     login_screen(image, shell)
+    boot_screen(image)
     if "cooler-lcd" in MODULES:
         run([str(REPO / "scripts/tuflcd"), "theme"])    # if it follows the wallpaper
     apply_rgb(shell["led"])

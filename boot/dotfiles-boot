@@ -1,0 +1,286 @@
+#!/usr/bin/python3 -I
+"""Root's part of the boot-screen module: puts what scripts/bootart drew into the boot menu and
+the boot and shutdown screens.
+
+    dotfiles-boot install    everything (run by install.sh; safe to repeat)
+    dotfiles-boot update     only new pictures and colours (dotfiles-boot.service, after a new wallpaper)
+    dotfiles-boot remove     the way it was
+
+What keeps the PC starting if something here goes wrong:
+- The normal initramfs isn't touched. The boot screen has one of its own (initramfs-linux-splash.img,
+  a second preset), so the menu's second entry starts exactly as before.
+- limine.conf is changed last, only if its entry looks as expected, and replaced in one go. A copy of
+  the original in /boot/limine.conf is what Limine reads if the real one is ever missing.
+- The drawings come from a folder the user can write to, so only colours that are colours and files
+  that are PNG or JPEG are taken from it.
+"""
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+DATA = Path("/var/lib/dotfiles-boot")
+THEME = Path("/usr/share/plymouth/themes/minimal")
+BOOT = Path("/boot")
+KERNEL, PLAIN = BOOT / "vmlinuz-linux", BOOT / "initramfs-linux.img"
+SPLASH = BOOT / "initramfs-linux-splash.img"
+PICTURES = BOOT / "dotfiles-splash.img"         # a second initramfs with only the drawings
+CONF = BOOT / "EFI/arch-limine/limine.conf"
+LIMINE_PICTURE = CONF.with_name("dotfiles.jpg")
+BACKUP = CONF.with_name("limine.conf.before-dotfiles")
+SPARE = BOOT / "limine.conf"
+PRESET = Path("/etc/mkinitcpio.d/linux.preset")
+PLYMOUTHD = Path("/etc/plymouth/plymouthd.conf")
+
+THEME_PICTURES = ["splash.png"] + [f"{n}-{s}.png" for n in ("start", "off", "restart") for s in ("empty", "full")]
+DAEMON = "# written by dotfiles-boot\n[Daemon]\nTheme=minimal\nShowDelay=0\nUseSimpledrm=1\n"
+# Quiet, or the kernel's and systemd's messages end up around the boot screen
+QUIET = "quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0"
+NO_SPLASH = "plymouth.enable=0"
+PLAIN_NAME = ", no boot screen"
+
+LOOK = ("# dotfiles: look (rewritten with each wallpaper)", "# dotfiles: end of look")
+ENTRY = ("# dotfiles: entry with the boot screen", "# dotfiles: end of entry")
+PRESET_LINES = ('\n# dotfiles: the same with the boot screen\n'
+                f'splash_image="{SPLASH}"\nsplash_options="-A plymouth"\n')
+
+
+def say(*a):
+    print("dotfiles-boot:", *a, flush=True)
+
+
+def replace(path, content):
+    """Write in one go, only when it changed. Returns True if it did. No chmod: /boot is FAT, which
+    refuses it; the umask gives 644 elsewhere."""
+    content = content.encode() if isinstance(content, str) else content
+    if path.is_file() and path.read_bytes() == content:
+        return False
+    tmp = path.with_name(path.name + ".new")
+    with open(tmp, "wb") as f:
+        f.write(content)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+    folder = os.open(path.parent, os.O_RDONLY)
+    os.fsync(folder)
+    os.close(folder)
+    return True
+
+
+# ---------- what the user drew ----------
+def fetch(name, magic, limit=60 << 20):
+    fd = os.open(DATA / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with open(fd, "rb") as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            sys.exit(f"dotfiles-boot: {name} isn't a normal file")
+        content = f.read(limit)
+    if not content.startswith(magic):
+        sys.exit(f"dotfiles-boot: {name} isn't what it should be")
+    return content
+
+
+def colors():
+    text = fetch("colors", b"", 4096).decode("ascii", "replace")
+    found = dict(re.findall(r"^(\w+)=([0-9a-fA-F]{6})$", text, re.M))
+    missing = {"sheet", "text", "soft", "accent"} - set(found)
+    if missing:
+        sys.exit(f"dotfiles-boot: no colours for {', '.join(sorted(missing))}")
+    return found
+
+
+def cpio(files):
+    """An uncompressed initramfs (newc) of {path: bytes}, with the folders it needs."""
+    folders = sorted({str(p) for f in files for p in Path(f).parents if str(p) != "."})
+    out = bytearray()
+
+    def add(ino, name, mode, content=b""):
+        head = [ino, mode, 0, 0, 1, 0, len(content), 0, 0, 0, 0, len(name) + 1, 0]
+        out.extend(b"070701" + b"".join(b"%08x" % n for n in head) + name.encode() + b"\0")
+        out.extend(b"\0" * (-len(out) % 4))
+        out.extend(content)
+        out.extend(b"\0" * (-len(out) % 4))
+    for i, folder in enumerate(folders, 1):
+        add(i, folder, 0o040755)
+    for i, (name, content) in enumerate(files.items(), len(folders) + 1):
+        add(i, name, 0o100644, content)
+    add(0, "TRAILER!!!", 0)
+    out.extend(b"\0" * (-len(out) % 512))
+    return bytes(out)
+
+
+# ---------- limine.conf ----------
+def without(text, marks):
+    return re.sub(re.escape(marks[0]) + r"\n.*?" + re.escape(marks[1]) + r"\n+", "", text, flags=re.S)
+
+
+def look(c):
+    try:
+        host = re.sub(r"[^\w.-]", "", Path("/etc/hostname").read_text(), flags=re.ASCII)
+    except OSError:
+        host = "Arch Linux"
+    # the 8 colours: errors stay red, and comments (cyan) and the rest follow the text
+    palette = ";".join([c["sheet"], "ff6b6b", c["accent"], c["soft"], c["accent"], c["accent"], c["soft"], c["text"]])
+    options = {
+        "wallpaper": f"boot():/{LIMINE_PICTURE.relative_to(BOOT)}",
+        "interface_branding": host,
+        "interface_branding_colour": c["text"],
+        "interface_help_hidden": "yes",
+        "interface_help_colour": c["soft"],
+        "interface_help_colour_bright": c["accent"],
+        "terse": "yes",
+        "term_palette": palette,
+        "term_palette_bright": palette,
+        "term_background": "ff" + c["sheet"],
+        "term_background_bright": "ff" + c["sheet"],
+        "term_foreground": c["text"],
+        "term_foreground_bright": c["accent"],
+        "term_margin": "0",
+        "term_margin_gradient": "0",
+    }
+    return "\n".join([LOOK[0], *(f"{k}: {v}" for k, v in options.items()), LOOK[1]]) + "\n\n"
+
+
+def plain_conf(text):
+    """limine.conf without anything of ours."""
+    text = without(without(text, LOOK), ENTRY)
+    text = re.sub(rf"^(/.*){re.escape(PLAIN_NAME)}$", r"\1", text, flags=re.M)
+    return text.replace(" " + NO_SPLASH, "")
+
+
+def splash_conf(text):
+    """limine.conf with the boot screen's entry above the one it is made from."""
+    text = plain_conf(text)
+    for entry in re.finditer(r"^/(?!/).*\n(?:(?!/).*\n?)*", text, re.M):
+        old = entry.group().rstrip("\n") + "\n"
+        module = f"boot():/{PLAIN.name}"
+        if (re.search(r"^\s*(?:kernel_)?path:\s*boot\(\):/vmlinuz-linux$", old, re.M)
+                and len(re.findall(r"^\s*(?:kernel_)?cmdline:.*root=", old, re.M)) == 1
+                and re.findall(r"^\s*module_path:\s*(.*)$", old, re.M) == [module]):
+            break
+    else:
+        return None
+    cmdline = r"^(\s*(?:kernel_)?cmdline:.*?)\s*$"
+    new = re.sub(cmdline, lambda m: f"{m[1]} {QUIET}", old, flags=re.M)
+    new = re.sub(r"^(\s*)module_path:.*$",
+                 lambda m: f"{m[1]}module_path: boot():/{SPLASH.name}\n{m[1]}module_path: boot():/{PICTURES.name}",
+                 new, flags=re.M)
+    title, body = old.split("\n", 1)
+    plain = title.rstrip() + PLAIN_NAME + "\n" + re.sub(cmdline, lambda m: f"{m[1]} {NO_SPLASH}", body, flags=re.M)
+    ours = f"{ENTRY[0]}\n{new}{ENTRY[1]}\n\n"
+    return text[:entry.start()] + ours + plain + text[entry.start() + len(old):]
+
+
+def set_look(text, c):
+    return look(c) + without(text, LOOK)
+
+
+# ---------- the commands ----------
+def pictures():
+    files = {n: fetch(n, b"\x89PNG\r\n\x1a\n") for n in THEME_PICTURES}
+    for name, content in files.items():
+        replace(THEME / name, content)
+    replace(PICTURES, cpio({str(THEME / n).lstrip("/"): b for n, b in files.items()}))
+    replace(LIMINE_PICTURE, fetch("limine.jpg", b"\xff\xd8\xff"))
+
+
+def update():
+    text = CONF.read_text()
+    if LOOK[0] not in text:
+        sys.exit("dotfiles-boot: not installed")
+    c = colors()
+    pictures()
+    replace(CONF, set_look(text, c))
+    say("the boot menu and the boot screen have the new wallpaper")
+
+
+def preset(on):
+    text = PRESET.read_text().replace(PRESET_LINES, "").replace("PRESETS=('default' 'splash')", "PRESETS=('default')")
+    if on:
+        if not re.search(r"^PRESETS=\('default'\)$", text, re.M):
+            sys.exit(f"dotfiles-boot: {PRESET} isn't the standard one, so nothing was changed in the boot menu")
+        text = re.sub(r"^PRESETS=\('default'\)$", "PRESETS=('default' 'splash')", text, flags=re.M) + PRESET_LINES
+    replace(PRESET, text)
+
+
+def whole(image):
+    """Whether this initramfs has the boot screen, and at least the drivers of the normal one.
+    mkinitcpio's own exit code says little: it also complains about a missing fsck.btrfs."""
+    def listing(path):
+        done = subprocess.run(["lsinitcpio", str(path)], capture_output=True, text=True)
+        return set(done.stdout.split()) if done.returncode == 0 else set()
+    new, old = listing(image), listing(PLAIN)
+    need = {"init", "usr/bin/plymouthd", "usr/lib/plymouth/script.so", str(THEME / "minimal.script").lstrip("/")}
+    drivers = {f for f in old if f.startswith("usr/lib/modules/") and ".ko" in f}
+    lost = (need | drivers) - new
+    if lost or not drivers:
+        say(f"{image} misses", *(sorted(lost)[:3] or ["its drivers"]))
+        return False
+    return True
+
+
+def install():
+    was_on = LOOK[0] in CONF.read_text()
+    try:
+        put_in()
+    except BaseException:
+        if not was_on:
+            remove()        # leave nothing half done
+        raise
+
+
+def put_in():
+    conf = CONF.read_text()
+    c = colors()
+    new = splash_conf(conf)
+    if new is None:
+        sys.exit(f"dotfiles-boot: no entry in {CONF} that starts {KERNEL.name} with {PLAIN.name}, so nothing was changed")
+    if not BACKUP.exists():
+        replace(BACKUP, plain_conf(conf))
+    if not SPARE.exists():
+        replace(SPARE, plain_conf(conf))
+
+    daemon = replace(PLYMOUTHD, DAEMON)
+    preset(True)
+    pictures()
+    parts = [THEME / "minimal.script", THEME / "minimal.plymouth", PLYMOUTHD, KERNEL, PLAIN, PRESET,
+             Path("/etc/mkinitcpio.conf")]
+    if daemon or not SPLASH.exists() or any(p.stat().st_mtime > SPLASH.stat().st_mtime + 2 for p in parts):
+        say("building", SPLASH)
+        tmp = SPLASH.with_name(SPLASH.name + ".new")
+        subprocess.run(["mkinitcpio", "-k", str(KERNEL), "-g", str(tmp), "-A", "plymouth"])
+        if not whole(tmp):
+            tmp.unlink(missing_ok=True)
+            sys.exit(f"dotfiles-boot: couldn't build {SPLASH}, so the boot menu wasn't changed")
+        tmp.replace(SPLASH)
+    os.sync()
+    if replace(CONF, set_look(new, c)):
+        say("changed the boot menu; the original is", BACKUP)
+
+
+def remove():
+    # The menu first, so that it never names a file that is gone
+    if CONF.exists():
+        replace(CONF, plain_conf(CONF.read_text()))
+    if SPARE.exists() and BACKUP.exists() and SPARE.read_bytes() == BACKUP.read_bytes():
+        SPARE.unlink()
+    preset(False)
+    for f in (SPLASH, PICTURES, LIMINE_PICTURE, BACKUP):
+        f.unlink(missing_ok=True)
+    if PLYMOUTHD.exists() and PLYMOUTHD.read_text() == DAEMON:
+        # as the package has it
+        PLYMOUTHD.write_text("# Administrator customizations go in this file\n#[Daemon]\n#Theme=fade-in\n")
+    shutil.rmtree(THEME, ignore_errors=True)
+    os.sync()
+    say("the boot menu is as it was")
+
+
+if __name__ == "__main__":
+    commands = {"install": install, "update": update, "remove": remove}
+    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+        sys.exit(__doc__)
+    os.umask(0o022)
+    commands[sys.argv[1]]()

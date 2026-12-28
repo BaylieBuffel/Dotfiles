@@ -1,0 +1,80 @@
+// Boot and shutdown screen. The images are drawn by scripts/bootart: splash.png has everything but
+// the row, and the row is there twice, empty and filled with the accent colour. This only moves the
+// border between the two (Fill.qml).
+
+ROW_Y = 100;        // BAR + 68 in bootart
+
+mode = Plymouth.GetMode();
+name = "start";
+if (mode == "shutdown") name = "off";
+if (mode == "reboot") name = "restart";
+leaving = name != "start";
+
+// One canvas for all monitors: a smaller one shows its middle
+back = Image("splash.png");
+scale = Math.Max(Window.GetWidth() / back.GetWidth(), Window.GetHeight() / back.GetHeight());
+fun fitted(image) {
+    if (scale == 1) return image;
+    return image.Scale(Math.Int(image.GetWidth() * scale), Math.Int(image.GetHeight() * scale));
+}
+back = fitted(back);
+empty = fitted(Image(name + "-empty.png"));
+full = fitted(Image(name + "-full.png"));
+
+backSprite = Sprite(back);
+backSprite.SetPosition(Math.Int((Window.GetWidth() - back.GetWidth()) / 2), 0, 0);
+rowX = Math.Int((Window.GetWidth() - empty.GetWidth()) / 2);
+rowY = Math.Int(ROW_Y * scale);
+emptySprite = Sprite(empty);
+emptySprite.SetPosition(rowX, rowY, 1);
+fullSprite = Sprite();
+fullSprite.SetPosition(rowX, rowY, 2);
+
+// Starting: fills up, by how long the last boot took. Shutting down: empties, slower and slower, as
+// nothing tells how long that takes.
+target = 0;
+shown = 0;
+if (leaving) shown = 1;
+drawn = -1;
+ticks = 0;
+
+fun progress(duration, part) {
+    if (part > target) target = part;
+}
+Plymouth.SetBootProgressFunction(progress);
+
+fun refresh() {
+    ticks++;
+    if (leaving) shown = 1 / (1 + ticks / 150);     // 50 ticks a second
+    else shown += (target - shown) * 0.08;
+    width = Math.Int(full.GetWidth() * Math.Clamp(shown, 0, 1));
+    if (width == drawn) return;
+    drawn = width;
+    if (width > 0) {
+        fullSprite.SetImage(full.Crop(0, 0, width, full.GetHeight()));
+        fullSprite.SetOpacity(1);
+    }
+    else fullSprite.SetOpacity(0);
+}
+Plymouth.SetRefreshFunction(refresh);
+
+// Rare: a message (a disk check) or a question (a disk's password), under the menu
+note = Sprite();
+fun say(text) {
+    image = Image.Text(text, 1, 1, 1);
+    note.SetImage(image);
+    note.SetPosition(Math.Int((Window.GetWidth() - image.GetWidth()) / 2), rowY + empty.GetHeight() + 24, 3);
+    note.SetOpacity(1);
+}
+fun hush() { note.SetOpacity(0); }
+fun password(prompt, bullets) {
+    dots = "";
+    for (i = 0; i < bullets; i++) dots += "*";
+    say(prompt + "  " + dots);
+}
+fun question(prompt, answer) { say(prompt + "  " + answer); }
+Plymouth.SetMessageFunction(say);
+Plymouth.SetHideMessageFunction(hush);
+Plymouth.SetDisplayNormalFunction(hush);
+Plymouth.SetDisplayPasswordFunction(password);
+Plymouth.SetDisplayQuestionFunction(question);

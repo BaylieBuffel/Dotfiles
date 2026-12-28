@@ -1,0 +1,14 @@
+# Installed by the boot-screen module
+[Unit]
+Description=Put the wallpaper in the boot menu and the boot screen
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dotfiles-boot update
+ProtectSystem=strict
+ReadWritePaths=/boot /usr/share/plymouth/themes/minimal
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

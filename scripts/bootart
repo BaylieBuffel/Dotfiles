@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Draw the Limine menu's background and the boot/shutdown screen in the look of the shell.
+
+    bootart WALLPAPER [FOLDER]      (default folder: /var/lib/dotfiles-boot)
+
+Called by wallcolors (colours from its colors.json, look from the settings menu). Everything is drawn
+here, as the user, so that the part that runs as root (boot/dotfiles-boot, started by systemd when
+the file `ready` changes) only checks and copies:
+  colors        KEY=RRGGBB lines, for limine.conf
+  limine.jpg    wallpaper, bar and the field behind the menu's entries
+  splash.png    wallpaper, bar and the menu hanging from it, with an empty row
+  start-, off-, restart- empty.png, full.png    that row, before and after the accent has filled it
+Does nothing when none of it changed since the last time (what it was drawn from is in `ready`).
+"""
+import json
+import os
+import socket
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state"))
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
+FONTS = "/usr/share/fonts/TTF/IBMPlexSansCondensed-%s.ttf"
+
+# The same sizes as in sddm/minimal/Main.qml
+BAR, ROW, MENU = 32, 54, 440
+ROWS = {"start": "Starting", "off": "Shutting down", "restart": "Restarting"}
+
+
+def load(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+# Catppuccin when wallcolors hasn't run yet
+COLORS = {"sheet": "#1e1e2e", "row": "#313244", "text": "#cdd6f4", "soft": "#a6adc8", "accent": "#89b4fa"}
+COLORS |= {k: v for k, v in load(STATE / "wallcolors/colors.json").items() if k in COLORS}
+SETTINGS = load(CONFIG / "dotfiles/settings.json")
+RADIUS = int(SETTINGS.get("radius", 0))
+CORNER, INSET = min(RADIUS, 12), 8 if RADIUS else 0
+
+
+def screen():
+    """Size of the largest connected monitor; Plymouth shows the middle of it on smaller ones."""
+    sizes = []
+    for status in Path("/sys/class/drm").glob("card*-*/status"):
+        try:
+            if status.read_text().strip() == "connected":
+                w, h = (status.parent / "modes").read_text().split()[0].rstrip("i").split("x")
+                sizes.append((int(w), int(h)))
+        except (OSError, ValueError, IndexError):
+            continue
+    return max(sizes, key=lambda s: s[0] * s[1], default=(1920, 1080))
+
+
+def font(size, weight="Medium"):
+    try:
+        return ImageFont.truetype(FONTS % weight, size)
+    except OSError:
+        return ImageFont.load_default(size)
+
+
+def mask(size, box, corners=0, only_bottom=False):
+    """Mask of a rectangle, with smooth rounded corners."""
+    x0, y0, x1, y1 = box
+    m = Image.new("L", ((x1 - x0) * 4, (y1 - y0) * 4))
+    sides = (not only_bottom, not only_bottom, True, True)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, m.width - 1, m.height - 1), corners * 4, fill=255, corners=sides)
+    full = Image.new("L", size)
+    full.paste(m.resize((x1 - x0, y1 - y0), Image.LANCZOS), (x0, y0))
+    return full
+
+
+def field(img, blurred, box, color, percent, **corners):
+    """A flat field over the wallpaper, blurring what is behind it like Hyprland does."""
+    m = mask(img.size, box, **corners)
+    under = blurred if percent and blurred else img
+    img.paste(Image.blend(under, Image.new("RGB", img.size, color), 1 - percent / 100), (0, 0), m)
+
+
+def text(img, xy, words, size, color, anchor="lm", weight="Medium"):
+    ImageDraw.Draw(img).text(xy, words, font=font(size, weight), fill=color, anchor=anchor)
+
+
+def save(img, path, **options):
+    tmp = path.with_name(path.name + ".tmp")
+    img.save(tmp, "JPEG" if path.suffix == ".jpg" else "PNG", **options)
+    tmp.chmod(0o644)
+    tmp.replace(path)
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    out = Path(sys.argv[2] if len(sys.argv) > 2 else "/var/lib/dotfiles-boot")
+    size = W, H = screen()
+    host = socket.gethostname()
+
+    look = {k: SETTINGS.get(k) for k in ("radius", "blur", "barTransparency", "menuTransparency")}
+    try:
+        file = os.stat(sys.argv[1])
+        source = [os.path.realpath(sys.argv[1]), file.st_size, file.st_mtime]
+    except OSError:
+        source = None
+    stamp = json.dumps([source, size, host, COLORS, look, os.stat(__file__).st_mtime]) + "\n"
+    ready = out / "ready"
+    if ready.exists() and ready.read_text() == stamp:
+        return
+
+    try:
+        wall = ImageOps.fit(Image.open(sys.argv[1]).convert("RGB"), size, Image.LANCZOS)
+    except OSError as e:
+        print("bootart: no wallpaper:", e, file=sys.stderr)
+        wall = Image.new("RGB", size, COLORS["sheet"])
+    blurred = wall.filter(ImageFilter.GaussianBlur(20)) if SETTINGS.get("blur", True) else None
+    bar, menu = SETTINGS.get("barTransparency", 0), SETTINGS.get("menuTransparency", 0)
+
+    base = wall.copy()
+    field(base, blurred, (0, 0, W, BAR), COLORS["sheet"], bar)
+
+    # Limine: its entries are in the middle of the screen, the countdown at the bottom
+    limine = base.copy()
+    w = 640 if W >= 2560 else 380       # Limine doubles its font from 2560 px
+    x = (W - w) // 2
+    field(limine, blurred, (x, BAR, x + w, H), COLORS["sheet"], menu)
+    save(limine, out / "limine.jpg", quality=93, subsampling=0)
+
+    # Boot and shutdown: the same place and size as the login menu
+    text(base, (14, BAR // 2), host, 15, COLORS["text"])
+    x, top = (W - MENU) // 2, BAR + 68
+    field(base, blurred, (x, BAR, x + MENU, top + ROW + INSET), COLORS["sheet"], menu,
+          corners=RADIUS, only_bottom=True)
+    text(base, (x + INSET + 16, BAR + 35), host, 30, COLORS["text"])
+    row = (x + INSET, top, x + MENU - INSET, top + ROW)
+    plain = base.copy()
+    tint = Image.blend(base, Image.new("RGB", size, COLORS["row"]), 1 - menu * 0.6 / 100)
+    shape = mask(size, row, CORNER)
+    plain.paste(tint, (0, 0), shape)
+    save(plain, out / "splash.png")
+    for name, words in ROWS.items():
+        empty = plain.crop(row)
+        text(empty, (16, ROW // 2), words, 20, COLORS["text"])
+        full = base.crop(row)
+        full.paste(Image.new("RGB", full.size, COLORS["accent"]), (0, 0), shape.crop(row))
+        text(full, (16, ROW // 2), words, 20, COLORS["sheet"], weight="SemiBold")
+        save(empty, out / f"{name}-empty.png")
+        save(full, out / f"{name}-full.png")
+
+    (out / "colors").write_text("".join(f"{k}={v.lstrip('#')}\n" for k, v in COLORS.items()))
+    ready.write_text(stamp)     # last: this starts dotfiles-boot.service
+
+
+if __name__ == "__main__":
+    main()
