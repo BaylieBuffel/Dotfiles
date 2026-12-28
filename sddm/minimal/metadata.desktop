@@ -1,0 +1,11 @@
+[SddmGreeterTheme]
+Name=Minimal
+Description=Login screen that looks like the desktop's bar and menus
+Author=Baylie
+License=MIT
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-API=2.0
+QtVersion=6

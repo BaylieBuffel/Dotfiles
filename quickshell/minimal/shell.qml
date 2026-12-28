@@ -84,14 +84,19 @@ ShellRoot {
         device: root.setup.device ?? "desktop"
         property string scheme
         property string lights
-        Component.onCompleted: { scheme = get("scheme"); lights = lightState() }
+        property string look
+        Component.onCompleted: { scheme = get("scheme"); lights = lightState(); look = lookState() }
         function lightState() { return get("mouseLight") + " " + get("keyboardLight") }
+        // what the login screen (Dotfiles/sddm) takes over
+        function lookState() { return ["radius", "barTransparency", "menuTransparency", "blur"].map(k => get(k)).join(" ") }
         // wallcolors reads the file, so it runs once that is saved
         onSaved: {
             const newScheme = get("scheme") !== scheme, newLights = lightState() !== lights
-            scheme = get("scheme"); lights = lightState()
+            const newLook = lookState() !== look
+            scheme = get("scheme"); lights = lightState(); look = lookState()
             if (newScheme) root.applyColors(root.wallpaper)
             else if (newLights) Quickshell.execDetached([root.home + "/.local/bin/wallcolors", "--lights"])
+            if (newLook && root.has("login-screen")) Quickshell.execDetached([root.home + "/.local/bin/wallcolors", "--login"])
         }
     }
     property string settingsSection: "look"
