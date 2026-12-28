@@ -1,9 +1,9 @@
-TITLE="MoonDeck display"
-DESC="MoonDeck streams open on a headless display in the client's resolution. Needs Sunshine and MoonDeck Buddy; doesn't install them."
+TITLE="Streaming display"
+DESC="MoonDeck and Desktop streams open on a headless display in the client's resolution. Needs Sunshine and MoonDeck Buddy; doesn't install them."
 GROUP="System" DEVICES=""
 
-# Sunshine's own settings are changed in place: the MoonDeckStream app gets the prep command, and
-# output_name the display's name. Other apps don't add the display, so they stream a real one.
+# Sunshine's own settings are changed in place: the MoonDeckStream and Desktop apps get the prep command,
+# and output_name the display's name. Other apps don't add the display, so they stream a real one.
 sunshine_display() {  # sunshine_display on|off; says "changed" if it did
     python3 - "$CFG/sunshine" "$HOME/.local/bin/streamdisplay" "$1" <<'PY'
 import json, os, sys
@@ -22,8 +22,11 @@ if os.path.exists(apps_file):
     before = json.dumps(config)
     found = False
     for app in config.get("apps", []):
-        if app.get("name") != "MoonDeckStream": continue
-        found = True
+        if app.get("name") not in ("MoonDeckStream", "Desktop"): continue
+        if app["name"] == "MoonDeckStream": found = True
+        elif app.get("cmd") in (None, "", script + " hold"):
+            if on: app.update({"cmd": script + " hold", "auto-detach": False})
+            elif app.get("cmd"): del app["cmd"]; app.pop("auto-detach", None)
         prep = [c for c in app.get("prep-cmd", []) if script not in c.get("do", "")]
         if on: prep.insert(0, {"do": script + " start", "undo": script + " stop"})
         if prep: app["prep-cmd"] = prep
@@ -52,7 +55,7 @@ module_install() {
     bin streamdisplay
     local did; did="$(sunshine_display on)"
     [[ "$did" != *no-app* ]] || warn "Add the MoonDeckStream app in Sunshine (https://localhost:47990), then rerun this"
-    [[ "$did" != *changed* ]] || { sunshine_restart; say "Sunshine streams MoonDeck from a headless display"; }
+    [[ "$did" != *changed* ]] || { sunshine_restart; say "Sunshine streams MoonDeck and Desktop from a headless display"; }
 }
 module_remove() {
     [[ ! -x "$HOME/.local/bin/streamdisplay" ]] || "$HOME/.local/bin/streamdisplay" stop

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# A headless display for MoonDeck streams. Sunshine runs this around its MoonDeckStream app (prep-cmd,
+# A headless display for streams. Sunshine runs this around its MoonDeckStream and Desktop apps (prep-cmd,
 # set by modules/moondeck.sh) and captures the display by its name (output_name).
 #   streamdisplay start   add it in the client's resolution and focus it, so programs open there
 #   streamdisplay stop    remove it; windows still on it go to the display that had focus before
+#   streamdisplay hold    the Desktop app's command: runs until the client is gone, then does stop. An app
+#                         without a command keeps running after a disconnect, so the display would stay.
 # The real displays are never changed. Always succeeds, because Sunshine cancels the stream if a
 # prep command fails: without the headless display it streams a real one.
 NAME=MOONDECK
@@ -18,6 +20,11 @@ export HYPRLAND_INSTANCE_SIGNATURE="$instance"
 
 exists() { hyprctl monitors -j | jq -e --arg n "$NAME" 'any(.[]; .name == $n)' >/dev/null; }
 number() { [[ "$1" =~ ^[0-9]+$ ]] && (($1 >= $2 && $1 <= $3)) && echo "$1" || echo "$4"; }
+
+# Sunshine only has its video port (UDP, base port + 9) open while a client is streaming
+base="$(sed -n 's/^[[:space:]]*port[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "${XDG_CONFIG_HOME:-$HOME/.config}/sunshine/sunshine.conf" 2>/dev/null)"
+VIDEO_PORT=$((${base:-47989} + 9))
+streaming() { [[ -n "$(ss -Huln "sport = :$VIDEO_PORT")" ]]; }
 
 case "${1:-}" in
     start)
@@ -61,8 +68,18 @@ case "${1:-}" in
         fi
         rm -f "$BEFORE"
         ;;
+    hold)
+        for _ in {1..60}; do streaming && break; sleep 1; done
+        gone=0
+        while ((gone < 20)); do     # seconds, so a short loss of connection changes nothing
+            if streaming; then gone=0; else gone=$((gone + 1)); fi
+            sleep 1
+        done
+        # Not left to Sunshine, which only notices that its app ended when a client asks for something
+        exec "$0" stop
+        ;;
     *)
-        echo "usage: streamdisplay start|stop" >&2
+        echo "usage: streamdisplay start|stop|hold" >&2
         exit 2
         ;;
 esac
