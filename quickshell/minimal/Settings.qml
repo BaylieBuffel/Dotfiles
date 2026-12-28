@@ -22,6 +22,7 @@ Scope {
         visualizer: true,
         // bar
         barSong: true, barDate: true, barTray: true, barMemory: true,
+        clock12: false,
         // displays: monitors = { name: { mode, scale, position, transform } }
         monitors: ({}), nightWarmth: 4000,
         // power: minutes, 0 = never
