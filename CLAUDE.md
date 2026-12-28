@@ -70,6 +70,12 @@ The `moondeck` module (off by default) makes Sunshine run `scripts/streamdisplay
    It holds a file lock so rapid wallpaper changes queue up, and only rewrites files whose content changed.
 4. Every consumer has a Catppuccin Mocha fallback for when the generated files don't exist yet; keep those fallbacks when changing colour handling.
 
+## Login screen (SDDM)
+
+The `login-screen` module (desktop only; it does nothing on the Deck, whose own SDDM setup starts Game Mode) copies `sddm/minimal/` to `/usr/share/sddm/themes/minimal`, root-owned because it handles the password: rerun `./install.sh --yes` after editing it. It writes `/etc/sddm.conf.d/10-dotfiles.conf` and enables `sddm` for the next boot, unless another login manager is on; it never starts or restarts it. SDDM's user can't read the home folder, so `wallcolors` puts a copy of the wallpaper and a `theme.conf` (colours, corners, transparency, blur) in `/var/lib/dotfiles-login`, which belongs to the user; the theme's `theme.conf.user` links to it. `wallcolors --login` updates only that; `shell.qml` runs it when the look changes in the settings.
+
+`Main.qml` runs without Quickshell or Hyprland, so it repeats the names from `shell.qml` (`theme.surface`, `corner`…), `MenuRow` and `PowerButtons`, and blurs the wallpaper itself: keep it looking like them. Preview it without logging out: `sddm-greeter-qt6 --test-mode --theme ~/Dotfiles/sddm/minimal` (fallback colours; with the installed path, the wallpaper's). A QML error makes SDDM show its built-in theme. If it doesn't come up at all: Ctrl+Alt+F3, log in, `sudo systemctl disable sddm`.
+
 ## Look of the shell
 
 - The bar and its menus are one flat field (`theme.bg`: Material `on_primary`) with rows (`theme.surface`: `primary_container`) on it. Menus hang from the bar: no gap, no border (`Sheet.qml`). `theme.accent` as a fill only means on, a level, or selected.

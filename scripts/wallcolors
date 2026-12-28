@@ -6,6 +6,7 @@
                               print the case fans' brightness, or set it and recolour only the
                               fans (saved in ~/.local/state/wallcolors/fan-brightness)
     wallcolors --lights       only send the colour to the RGB devices again
+    wallcolors --login        only update the login screen
 
 matugen picks a Material You palette from the image, then this writes:
   ~/.local/state/wallcolors/colors.json   Quickshell bar/menus (watched live)
@@ -17,6 +18,8 @@ matugen picks a Material You palette from the image, then this writes:
                                           Firefox/LibreWolf and Sidebery (read at browser start)
   ~/.config/qt6ct/wallcolors.conf         Qt apps (qt6ct watches that folder: live)
   ~/.config/luciole/colors.toml           Luciole file manager (live)
+  /var/lib/dotfiles-login/                SDDM login screen: a copy of the wallpaper, and its
+                                          colours with the look from the settings menu
 and sets the mouse and the case fans (OpenRGB) and the Womier SK80 keyboard
 (sk80ctl) to the wallpaper's accent colour, and the cooler LCD's colours when its menu
 is set to follow the wallpaper (tuflcd), each only if its module was picked in install.sh.  Called by Quickshell whenever the wallpaper changes.
@@ -30,6 +33,7 @@ SK80CTL (path to sk80ctl).
 """
 import colorsys
 import fcntl
+import filecmp
 import json
 import os
 import shutil
@@ -232,6 +236,32 @@ def theme_apps(c):
             write(path, text)
 
 
+LOGIN = Path("/var/lib/dotfiles-login")     # made by the login-screen module
+
+
+def login_screen(image, shell):
+    """For sddm/minimal: SDDM's user can't read the home folder, so it gets its own copies."""
+    if "login-screen" not in MODULES or not os.access(LOGIN, os.W_OK):
+        return
+    values = {k: shell[k] for k in ("sheet", "row", "rowHover", "text", "soft", "accent", "alarm", "alarmText")}
+    values |= {k: SETTINGS.get(k, 0) for k in ("radius", "barTransparency", "menuTransparency")}
+    values["blur"] = str(SETTINGS.get("blur", True)).lower()
+    copy = LOGIN / "wallpaper"
+    try:
+        if Path(image).is_file():
+            if not copy.exists() or not filecmp.cmp(image, copy, shallow=False):
+                tmp = LOGIN / "wallpaper.tmp"
+                shutil.copyfile(image, tmp)
+                tmp.chmod(0o644)
+                tmp.replace(copy)
+        if copy.exists():
+            values["wallpaper"] = copy
+        write(LOGIN / "theme.conf", "[General]\n" + "".join(f'{k}="{v}"\n' for k, v in values.items()))
+        (LOGIN / "theme.conf").chmod(0o644)
+    except OSError as e:
+        log("login screen:", e)
+
+
 # ---------- writers ----------
 def write(path, text):
     """Write only when the content changed; returns True if it did."""
@@ -308,13 +338,24 @@ def fan_brightness(args):
     print(fan_level())
 
 
+def saved_wallpaper():
+    return WALL_STATE.read_text().strip() if WALL_STATE.exists() else ""
+
+
 def main():
     if sys.argv[1:2] == ["--fan-brightness"]:
         return fan_brightness(sys.argv[2:])
     if sys.argv[1:2] == ["--lights"]:
         lock = locked()
         return apply_rgb(saved_led())
-    image = sys.argv[1] if len(sys.argv) > 1 else (WALL_STATE.read_text().strip() if WALL_STATE.exists() else "")
+    if sys.argv[1:2] == ["--login"]:
+        lock = locked()
+        try:
+            shell = json.loads((OUT / "colors.json").read_text())
+            return login_screen(saved_wallpaper(), shell)
+        except (OSError, ValueError, KeyError) as e:
+            sys.exit(f"wallcolors: no colours yet: {e}")
+    image = sys.argv[1] if len(sys.argv) > 1 else saved_wallpaper()
     if not image or not Path(image).is_file():
         sys.exit(f"wallcolors: no such image: {image!r}")
 
@@ -335,6 +376,7 @@ def main():
         subprocess.run(["hyprctl", "reload"], capture_output=True)
 
     theme_apps(colors)
+    login_screen(image, shell)
     if "cooler-lcd" in MODULES:
         run([str(REPO / "scripts/tuflcd"), "theme"])    # if it follows the wallpaper
     apply_rgb(shell["led"])
