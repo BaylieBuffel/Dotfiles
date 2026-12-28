@@ -12,6 +12,7 @@
 --   settings.lua   what was changed in Quickshell's settings menu (wins over the files above)
 --   keys.lua       keybinds
 --   rules.lua      window rules
+--   stream.lua     the headless display for MoonDeck streams
 
 require("env")
 require("autostart")
@@ -21,3 +22,4 @@ require("device-" .. require("modules").device)
 require("settings")
 require("keys")
 require("rules")
+require("stream")

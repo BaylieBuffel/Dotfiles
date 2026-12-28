@@ -171,7 +171,8 @@ Scope {
         command: ["hyprctl", "monitors", "-j"]
         stdout: StdioCollector {
             onStreamFinished: {
-                try { model.monitors = JSON.parse(text).sort((a, b) => a.name < b.name ? -1 : 1) } catch (e) { console.warn("monitors:", e) }
+                // without the headless display of a MoonDeck stream (scripts/streamdisplay)
+                try { model.monitors = JSON.parse(text).filter(m => m.name !== "MOONDECK").sort((a, b) => a.name < b.name ? -1 : 1) } catch (e) { console.warn("monitors:", e) }
             }
         }
     }
