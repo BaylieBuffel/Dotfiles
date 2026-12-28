@@ -29,7 +29,7 @@ Edit config files in this repo directly, since they are symlinked into the live 
 | `gtk/gtk3.css`, `gtk/gtk4.css` | `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css` |
 | `browser/user.js`, `browser/userChrome.css` | the default Firefox/LibreWolf profile (by `browser/setup.sh`) |
 | `browser/sidebery.json` | `/usr/lib/mozilla/managed-storage/{3c078156-979c-498b-8990-85f7987dd929}.json` |
-| `scripts/wallcolors`, `scripts/btagent`, `scripts/screenshot`, and by their modules `spotifyctl`, `monbright`, `tuflcd`, `steamradial`, `vkeys`, `deckbuttons` | `~/.local/bin/` |
+| `scripts/wallcolors`, `scripts/btagent`, `scripts/screenshot`, and by their modules `spotifyctl`, `monbright`, `tuflcd`, `steamradial`, `vkeys`, `deckbuttons`, `streamdisplay` | `~/.local/bin/` |
 
 Consequences: a new QML file in `quickshell/minimal/` is live immediately, but a new `hypr/*.lua` file needs `./install.sh --yes` (keeps the current choice), and a new script needs a `bin` line in its module or in `install.sh`. A new runtime dependency belongs in the module's `PKGS`, or `NEED` in `install.sh` if everything needs it.
 
@@ -47,11 +47,15 @@ Exception (only with the repo `quickshell` package; with the AUR `quickshell-git
 
 ## Hyprland config is Lua, not hyprlang
 
-`hypr/hyprland.lua` only `require`s the section files (`env`, `autostart`, `looks`, `input`, `device-<device>`, `settings`, `keys`, `rules`). Everything uses Hyprland's Lua API (`hl.config`, `hl.bind`, `hl.dsp.*`, `hl.window_rule`, `hl.on("hyprland.start", …)`), with type stubs from `/usr/share/hypr/stubs` (see `hypr/.luarc.json`). `programs.lua` is a shared module returning program names, required by `keys.lua`.
+`hypr/hyprland.lua` only `require`s the section files (`env`, `autostart`, `looks`, `input`, `device-<device>`, `settings`, `keys`, `rules`, `stream`). Everything uses Hyprland's Lua API (`hl.config`, `hl.bind`, `hl.dsp.*`, `hl.window_rule`, `hl.on("hyprland.start", …)`), with type stubs from `/usr/share/hypr/stubs` (see `hypr/.luarc.json`). `programs.lua` is a shared module returning program names, required by `keys.lua`.
 
 In `keys.lua`, every bind goes through the local `bind(keys, description, dispatcher, opts)` helper and needs a unique description: the keybinds menu (SUPER+/, and Shortcuts in the settings; both are `KeybindsEditor.qml`) lists binds by description from `hyprctl binds -j`. Its changes live in `~/.local/state/keybinds/overrides.lua`, which `keys.lua` reads: `keys[description] = { keys, cmd, off }` changes, replaces (with a shell command) or turns off a built-in bind, and `custom = { { desc, keys, cmd } }` are binds added in the menu. `overrides.json` is the menu's own copy, with each bind's default keys. Renaming a description orphans its override. While recording keys the menu switches Hyprland to the empty `keyrecord` submap so keys reach it instead of running binds.
 
 Monitors are in `device-*.lua`: the desktop pins DP-5 and DP-6 (`hyprctl monitors` lists names), anything else gets its preferred mode. The Deck's built-in panel `eDP-1` is portrait and rotated with `transform = 3`; its touchscreen uses the same transform. Blur and shadows are on for the desktop and off on the Deck to save battery. Check either device without installing it by pointing `HOME` at a folder with `.config/hypr` and `.config/dotfiles/modules.lua` and running `Hyprland --verify-config -c`.
+
+## MoonDeck streams on a headless display
+
+The `moondeck` module (off by default) makes Sunshine run `scripts/streamdisplay start|stop` around its `MoonDeckStream` app (`prep-cmd` in `~/.config/sunshine/apps.json`) and capture the display `MOONDECK` (`output_name` in `sunshine.conf`). Sunshine's other apps don't add the display and fall back to a real one. `start` adds a headless output in the client's resolution to the right of the others and focuses it; `stop` removes it and moves its windows back. It never changes the real monitors, and always exits with 0, because Sunshine cancels the stream when a prep command fails. `hypr/stream.lua` keeps the mode across config reloads (from `$XDG_RUNTIME_DIR/streamdisplay.lua`) and moves windows started by Steam (`SteamGameId` in their environment) there when something else had focus. The settings menu leaves `MOONDECK` out of the displays, or it would be saved in the arrangement. Stuck display: `streamdisplay stop`. Test without a client: `SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 streamdisplay start --no-focus`.
 
 ## Wallpaper-driven theming (spans several files)
 
