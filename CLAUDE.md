@@ -29,7 +29,7 @@ Edit config files in this repo directly, since they are symlinked into the live 
 | `gtk/gtk3.css`, `gtk/gtk4.css` | `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css` |
 | `browser/user.js`, `browser/userChrome.css` | the default Firefox/LibreWolf profile (by `browser/setup.sh`) |
 | `browser/sidebery.json` | `/usr/lib/mozilla/managed-storage/{3c078156-979c-498b-8990-85f7987dd929}.json` |
-| `scripts/wallcolors`, `scripts/btagent`, `scripts/screenshot`, and by their modules `spotifyctl`, `monbright`, `tuflcd`, `steamradial`, `vkeys`, `deckbuttons`, `streamdisplay` | `~/.local/bin/` |
+| `scripts/wallcolors`, `scripts/btagent`, `scripts/screenshot`, and by their modules `bootart`, `spotifyctl`, `monbright`, `tuflcd`, `steamradial`, `vkeys`, `deckbuttons`, `streamdisplay` | `~/.local/bin/` |
 
 Consequences: a new QML file in `quickshell/minimal/` is live immediately, but a new `hypr/*.lua` file needs `./install.sh --yes` (keeps the current choice), and a new script needs a `bin` line in its module or in `install.sh`. A new runtime dependency belongs in the module's `PKGS`, or `NEED` in `install.sh` if everything needs it.
 
@@ -75,6 +75,18 @@ The `moondeck` module (off by default) makes Sunshine run `scripts/streamdisplay
 The `login-screen` module (desktop only; it does nothing on the Deck, whose own SDDM setup starts Game Mode) copies `sddm/minimal/` to `/usr/share/sddm/themes/minimal`, root-owned because it handles the password: rerun `./install.sh --yes` after editing it. It writes `/etc/sddm.conf.d/10-dotfiles.conf` and enables `sddm` for the next boot, unless another login manager is on; it never starts or restarts it. SDDM's user can't read the home folder, so `wallcolors` puts a copy of the wallpaper and a `theme.conf` (colours, corners, transparency, blur, 12-hour clock) in `/var/lib/dotfiles-login`, which belongs to the user; the theme's `theme.conf.user` links to it. `wallcolors --login` updates only that; `shell.qml` runs it when the look changes in the settings.
 
 `Main.qml` runs without Quickshell or Hyprland, so it repeats the names from `shell.qml` (`theme.surface`, `corner`…), `MenuRow` and `PowerButtons`, and blurs the wallpaper itself: keep it looking like them. Preview it without logging out: `sddm-greeter-qt6 --test-mode --theme ~/Dotfiles/sddm/minimal` (fallback colours; with the installed path, the wallpaper's). A QML error makes SDDM show its built-in theme. If it doesn't come up at all: Ctrl+Alt+F3, log in, `sudo systemctl disable sddm`.
+
+## Boot menu, boot and shutdown screen (Limine, Plymouth)
+
+The `boot-screen` module (desktop only) has two halves. `scripts/bootart` (Python, Pillow; run by `wallcolors`, as the user) draws all pictures into `/var/lib/dotfiles-boot`, text included, in the sizes and names of `sddm/minimal/Main.qml`: keep them looking alike. When its `ready` file changes, `dotfiles-boot.path` starts `boot/dotfiles-boot update` as root, which only checks and copies them. That script, the units and `boot/plymouth/` are copied, root-owned: rerun `./install.sh --yes` after editing them.
+
+A mistake here can keep the PC from starting, so:
+- The normal initramfs and its menu entry stay as they were (plus `plymouth.enable=0`, and "no boot screen" in its name). The boot screen's entry uses its own `/boot/initramfs-linux-splash.img`, built by a second preset in `/etc/mkinitcpio.d/linux.preset` with `-A plymouth`, so kernel updates rebuild both.
+- The pictures are in a second, tiny initramfs (`/boot/dotfiles-splash.img`) that overwrites those in the first, so a new wallpaper never rebuilds an initramfs.
+- In `/boot/EFI/arch-limine/limine.conf` only the parts between `# dotfiles:` marks are ours. The original is next to it as `limine.conf.before-dotfiles`, and in `/boot/limine.conf`, which Limine reads when the real one is missing. `dotfiles-boot remove` undoes everything.
+- `mkinitcpio` exits with an error here even when all is well (no `fsck.btrfs`), so `dotfiles-boot` looks into the image instead. `/boot` is FAT: `chmod` fails there.
+
+`minimal.script` only moves the border between an empty and a filled picture of the row: by the length of the last boot when starting, and slowly emptying when shutting down (nothing tells how long that takes). Plymouth uses the firmware's framebuffer (`UseSimpledrm`) until the NVIDIA driver loads, late in the boot. Test changes in a virtual machine (QEMU with OVMF), never by rebooting first. If the boot screen doesn't come up: pick the second entry, then untick the module.
 
 ## Look of the shell
 

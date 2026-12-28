@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=Minimal
+Description=The desktop's wallpaper and bar, with a menu hanging from it that fills up
+ModuleName=script
+Font=IBM Plex Sans Condensed 14
+
+[script]
+ImageDir=/usr/share/plymouth/themes/minimal
+ScriptFile=/usr/share/plymouth/themes/minimal/minimal.script

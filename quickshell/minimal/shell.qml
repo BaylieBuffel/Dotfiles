@@ -87,7 +87,7 @@ ShellRoot {
         property string look
         Component.onCompleted: { scheme = get("scheme"); lights = lightState(); look = lookState() }
         function lightState() { return get("mouseLight") + " " + get("keyboardLight") }
-        // what the login screen (Dotfiles/sddm) takes over
+        // what the login screen (Dotfiles/sddm) and the boot screen (scripts/bootart) take over
         function lookState() { return ["radius", "barTransparency", "menuTransparency", "blur", "clock12"].map(k => get(k)).join(" ") }
         // wallcolors reads the file, so it runs once that is saved
         onSaved: {
@@ -96,7 +96,7 @@ ShellRoot {
             scheme = get("scheme"); lights = lightState(); look = lookState()
             if (newScheme) root.applyColors(root.wallpaper)
             else if (newLights) Quickshell.execDetached([root.home + "/.local/bin/wallcolors", "--lights"])
-            if (newLook && root.has("login-screen")) Quickshell.execDetached([root.home + "/.local/bin/wallcolors", "--login"])
+            if (newLook && (root.has("login-screen") || root.has("boot-screen"))) Quickshell.execDetached([root.home + "/.local/bin/wallcolors", "--login"])
         }
     }
     property string settingsSection: "look"

@@ -1,0 +1,9 @@
+# Installed by the boot-screen module
+[Unit]
+Description=New pictures for the boot menu and the boot screen
+
+[Path]
+PathChanged=/var/lib/dotfiles-boot/ready
+
+[Install]
+WantedBy=multi-user.target
