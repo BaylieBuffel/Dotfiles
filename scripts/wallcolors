@@ -246,6 +246,7 @@ def login_screen(image, shell):
     values = {k: shell[k] for k in ("sheet", "row", "rowHover", "text", "soft", "accent", "alarm", "alarmText")}
     values |= {k: SETTINGS.get(k, 0) for k in ("radius", "barTransparency", "menuTransparency")}
     values["blur"] = str(SETTINGS.get("blur", True)).lower()
+    values["clock12"] = str(SETTINGS.get("clock12", False)).lower()
     copy = LOGIN / "wallpaper"
     try:
         if Path(image).is_file():
