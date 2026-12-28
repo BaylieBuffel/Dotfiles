@@ -208,7 +208,7 @@ Item {
             }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
-                text: Qt.formatDateTime(clock.now, "HH:mm")
+                text: Qt.formatDateTime(clock.now, String(config.clock12) === "true" ? "h:mm AP" : "HH:mm")
                 font { pixelSize: 19; weight: Font.DemiBold; features: ({ tnum: 1 }) }
             }
         }

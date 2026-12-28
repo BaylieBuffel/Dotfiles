@@ -88,7 +88,7 @@ ShellRoot {
         Component.onCompleted: { scheme = get("scheme"); lights = lightState(); look = lookState() }
         function lightState() { return get("mouseLight") + " " + get("keyboardLight") }
         // what the login screen (Dotfiles/sddm) takes over
-        function lookState() { return ["radius", "barTransparency", "menuTransparency", "blur"].map(k => get(k)).join(" ") }
+        function lookState() { return ["radius", "barTransparency", "menuTransparency", "blur", "clock12"].map(k => get(k)).join(" ") }
         // wallcolors reads the file, so it runs once that is saved
         onSaved: {
             const newScheme = get("scheme") !== scheme, newLights = lightState() !== lights
