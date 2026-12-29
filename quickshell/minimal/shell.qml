@@ -577,6 +577,7 @@ ShellRoot {
         brightnessSetter.running = true
     }
     function stepBrightness(by) {
+        if (!backlight) { setMonitorBrightness(monitorBrightness + by); return }     // the desktop
         if (by < 0 && brightness <= 10) return     // the keys go lower; setBrightness would raise it to 10%
         setBrightness(brightness + by)
     }
@@ -781,8 +782,8 @@ ShellRoot {
         function close(): void { root.closePopup() }
     }
 
-    // ---- Steam Deck buttons ----
-    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." and Steam buttons, the bumpers,
+    // ---- Steam Deck and Steam Controller buttons ----
+    // deckbuttons (Dotfiles/scripts) reports their "..." and Steam buttons, the bumpers,
     // and the left stick while "..." is held (brightness)
     signal panelStep(int by)
     Process {
