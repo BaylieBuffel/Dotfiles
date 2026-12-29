@@ -1,5 +1,6 @@
 ---- AUTOSTART ----
-local has = require("modules").has
+local modules = require("modules")
+local has = modules.has
 
 hl.on("hyprland.start", function()
 	if has("theme-kde") then
@@ -17,11 +18,14 @@ hl.on("hyprland.start", function()
 		hl.exec_cmd("openrgb --server >/dev/null 2>&1")
 	end
 	hl.exec_cmd("qs -c minimal")
-	if has("steam") and has("steam-input") then
-		-- extest: Steam Input sends desktop mouse/keyboard via XTest, which Hyprland ignores
-		hl.exec_cmd("env LD_PRELOAD=/usr/lib/libextest.so steam")
-	elseif has("steam") then
-		hl.exec_cmd("steam -silent") -- starts in the tray
+	if has("steam") then
+		local steam = modules.device == "deck" and "steam" or "steam -silent" -- starts in the tray
+		if has("steam-input") then
+			-- extest: Steam Input sends desktop mouse/keyboard via XTest, which only moves a cursor
+			-- inside Xwayland that Hyprland doesn't show
+			steam = "env LD_PRELOAD=/usr/lib/libextest.so " .. steam
+		end
+		hl.exec_cmd(steam)
 	end
 	if has("deskflow") then
 		-- Qt only checks for a tray once, at startup: wait for Quickshell's, or there is no icon

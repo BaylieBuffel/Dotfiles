@@ -1,6 +1,6 @@
 TITLE="Steam Input on the desktop"
-DESC="Makes the Deck's trackpads and buttons work in Hyprland (extest) and draws Steam's radial menus."
-GROUP="Steam Deck" DEVICES="deck"
+DESC="Makes the Steam Controller's and the Deck's trackpads and buttons work in Hyprland (extest), and draws Steam's radial menus on the Deck."
+GROUP="Hardware" DEVICES="desktop deck"
 PKGS=(python-websockets)
 # extest turns Steam Input's XTest mouse/keyboard events into uinput (autostart.lua preloads it)
 AUR=(extest)
