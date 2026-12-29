@@ -15,6 +15,8 @@ Steam Controller by USB, Bluetooth or its Puck). Prints one line per press:
             when anything else was pressed or touched meanwhile (Steam+X and other shortcuts).
             Left out in games and Big Picture too
   l1, r1    the bumpers (they switch tabs in the menu)
+  connected, disconnected
+            a Steam Controller was switched on (or was on already), or the last one went off
 
 It only listens: Steam still gets every button. Started (and restarted) by quickshell. Needs
 read access to the controllers' hidraw devices, which Steam's udev rules give.
@@ -66,6 +68,7 @@ class SteamController:
 STICK_PUSHED = 16000                # about half way
 STICK_REPEAT = 0.2                  # seconds between brightness steps
 TAP_TIME = 0.5                      # seconds; a longer press isn't a tap
+SILENCE = 3                         # seconds without reports before a controller counts as off
 RESCAN = 5                          # seconds between looking for new controllers
 # Reports arrive 250 times a second and the kernel keeps the last 64 of them, so reading them in
 # batches misses nothing and lets the CPU sleep in between.
@@ -114,6 +117,7 @@ class Controller:
         self.tap = None         # when the Steam button went down, while it can still become a tap
         self.quick = False      # the quick access button is down and hasn't been used with the stick
         self.next_step = 0      # when the stick may change the brightness again
+        self.seen = None        # when the last report came
 
     def read(self):
         """Handle every waiting report. OSError when the controller is gone."""
@@ -127,6 +131,7 @@ class Controller:
 
     def handle(self, report):
         kind = self.kind
+        self.seen = time.monotonic()
         buttons = int.from_bytes(report[kind.BUTTONS], "little") & ~kind.IGNORE
         pressed = buttons & ~self.last if self.last is not None else 0
         self.last = buttons
@@ -164,6 +169,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     open_now = {}       # /dev path: Controller
     next_scan = 0
+    connected = False
     while True:
         if time.monotonic() >= next_scan:
             for device, kind in find_devices().items():
@@ -186,6 +192,12 @@ def main():
                 print("deckbuttons:", e, file=sys.stderr, flush=True)
                 os.close(controller.fd)
                 del open_now[device]
+        # a controller that is on reports all the time, also when it isn't touched
+        now = any(c.kind is SteamController and c.seen is not None and time.monotonic() - c.seen < SILENCE
+                  for c in open_now.values())
+        if now != connected:
+            connected = now
+            print("connected" if now else "disconnected", flush=True)
 
 
 if __name__ == "__main__":

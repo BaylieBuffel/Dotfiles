@@ -786,6 +786,8 @@ ShellRoot {
     // deckbuttons (Dotfiles/scripts) reports their "..." and Steam buttons, the bumpers,
     // and the left stick while "..." is held (brightness)
     signal panelStep(int by)
+    property bool controllerOn: false      // a Steam Controller is connected
+    readonly property bool buttonHints: onDeck || controllerOn
     Process {
         id: deckButtons
         running: root.has("deck-menu")
@@ -798,10 +800,12 @@ ShellRoot {
                 else if (line === "dimmer") root.stepBrightness(-root.settings.get("stickStep"))
                 else if (line === "l1") root.panelStep(-1)
                 else if (line === "r1") root.panelStep(1)
+                else if (line === "connected") root.controllerOn = true
+                else if (line === "disconnected") root.controllerOn = false
             }
         }
         stderr: SplitParser { onRead: line => console.log(line) }
-        onExited: deckButtonsRestart.start()
+        onExited: { root.controllerOn = false; deckButtonsRestart.start() }
     }
     Timer { id: deckButtonsRestart; interval: 5000; onTriggered: deckButtons.running = true }
 

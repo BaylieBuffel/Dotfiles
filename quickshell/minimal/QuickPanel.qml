@@ -726,7 +726,7 @@ PanelWindow {
                       leftMargin: popup.theme.inset; rightMargin: popup.theme.inset }
             spacing: 0
             component Bumper: Label {
-                visible: popup.theme.onDeck
+                visible: popup.theme.buttonHints
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
                 color: popup.theme.dim
