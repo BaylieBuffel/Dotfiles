@@ -14,10 +14,11 @@ Steam's own desktop keyboard is kept from opening while this runs (not with --no
 With --no-steam-focus the Steam button doesn't open Steam's window either while this runs, as it
 opens the start menu then (deckbuttons). x/y are the stick or pad position (-1 to 1, y up). Started by quickshell (RadialMenu.qml,
 OnScreenKeyboard.qml).
-Waits quietly while Steam isn't running.
+Waits quietly while Steam isn't running or its debugging port is off.
 """
 import ctypes
 import json
+import os
 import signal
 import sys
 import time
@@ -27,6 +28,9 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 PORT = 8080
+# Steam only opens the port when this file exists. Without it (no Decky Loader, as on the desktop)
+# whatever answers there is another program.
+PORT_ON = os.path.expanduser("~/.steam/steam/.cef-enable-remote-debugging")
 DESKTOP_APPID = 413080  # Steam's id for the desktop layout; games draw their own menus
 
 # One function from each loaded module: their scopes lead to the menu class, which isn't exported
@@ -227,6 +231,9 @@ def main():
     ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG: stop with quickshell
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     while True:
+        if not os.path.exists(PORT_ON):
+            time.sleep(30)
+            continue
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=3) as r:
                 pages = json.load(r)
