@@ -23,7 +23,8 @@ hl.on("hyprland.start", function()
 		if has("steam-input") then
 			-- extest: Steam Input sends desktop mouse/keyboard via XTest, which only moves a cursor
 			-- inside Xwayland that Hyprland doesn't show
-			steam = "env LD_PRELOAD=/usr/lib/libextest.so " .. steam
+			-- -cef-enable-debugging: opens the port on this computer that steamradial reads
+			steam = "env LD_PRELOAD=/usr/lib/libextest.so " .. steam .. " -cef-enable-debugging"
 		end
 		hl.exec_cmd(steam)
 	end

@@ -287,7 +287,8 @@ ShellRoot {
 
     // ---- Steam radial menu ----
     // Steam doesn't draw its desktop layout's radial menu, so steamradial (Dotfiles/scripts)
-    // reports it and RadialMenu.qml draws it. Null while closed.
+    // reports it and RadialMenu.qml draws it. Null while closed. Needs Steam's debugging port
+    // (hypr/autostart.lua, modules/steam-input.sh).
     property var radialMenu: null
     property string radialScreen: ""
     property int radialItem: -1
