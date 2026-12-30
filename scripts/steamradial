@@ -4,7 +4,7 @@
 Steam only draws radial menus inside a game's overlay or Big Picture. With the desktop
 layout it tracks the menu (selections work) but has no window to show it in. This reads the
 menu state from Steam's own UI over its local debugging port (127.0.0.1:8080, which Decky
-Loader turns on) and prints one JSON object per line:
+Loader or the steam-input module turns on) and prints one JSON object per line:
 
   {"active": true, "item": 3, "x": 0.4, "y": 0.9, "menu": {...}}   "menu" only when it opens
   {"active": false}
@@ -28,7 +28,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 PORT = 8080
-# Steam only opens the port when this file exists. Without it (no Decky Loader, as on the desktop)
+# Steam only opens the port when this file exists. Without it
 # whatever answers there is another program.
 PORT_ON = os.path.expanduser("~/.steam/steam/.cef-enable-remote-debugging")
 DESKTOP_APPID = 413080  # Steam's id for the desktop layout; games draw their own menus

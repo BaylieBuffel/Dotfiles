@@ -577,6 +577,7 @@ ShellRoot {
         brightnessSetter.running = true
     }
     function stepBrightness(by) {
+        if (!backlight) { setMonitorBrightness(monitorBrightness + by); return }     // the desktop
         if (by < 0 && brightness <= 10) return     // the keys go lower; setBrightness would raise it to 10%
         setBrightness(brightness + by)
     }
@@ -781,10 +782,12 @@ ShellRoot {
         function close(): void { root.closePopup() }
     }
 
-    // ---- Steam Deck buttons ----
-    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." and Steam buttons, the bumpers,
+    // ---- Steam Deck and Steam Controller buttons ----
+    // deckbuttons (Dotfiles/scripts) reports their "..." and Steam buttons, the bumpers,
     // and the left stick while "..." is held (brightness)
     signal panelStep(int by)
+    property bool controllerOn: false      // a Steam Controller is connected
+    readonly property bool buttonHints: onDeck || controllerOn
     Process {
         id: deckButtons
         running: root.has("deck-menu")
@@ -797,10 +800,12 @@ ShellRoot {
                 else if (line === "dimmer") root.stepBrightness(-root.settings.get("stickStep"))
                 else if (line === "l1") root.panelStep(-1)
                 else if (line === "r1") root.panelStep(1)
+                else if (line === "connected") root.controllerOn = true
+                else if (line === "disconnected") root.controllerOn = false
             }
         }
         stderr: SplitParser { onRead: line => console.log(line) }
-        onExited: deckButtonsRestart.start()
+        onExited: { root.controllerOn = false; deckButtonsRestart.start() }
     }
     Timer { id: deckButtonsRestart; interval: 5000; onTriggered: deckButtons.running = true }
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Report the Steam Deck buttons the shell uses (QuickPanel.qml, StartMenu.qml).
+"""Report the Steam Deck and Steam Controller buttons the shell uses (QuickPanel.qml, StartMenu.qml).
 
 Steam doesn't pass the quick access ("...") and Steam buttons on to the desktop, so this reads
-the controller's own reports from its hidraw device. Prints one line per press:
+the controllers' own reports from their hidraw devices (the Deck's own controls, and the 2026
+Steam Controller by USB, Bluetooth or its Puck). Prints one line per press:
 
   quick     the quick access button, unless a game started by Steam or Big Picture has focus:
             Steam opens its own menu there. Printed on release, and not if the left stick
@@ -14,9 +15,11 @@ the controller's own reports from its hidraw device. Prints one line per press:
             when anything else was pressed or touched meanwhile (Steam+X and other shortcuts).
             Left out in games and Big Picture too
   l1, r1    the bumpers (they switch tabs in the menu)
+  connected, disconnected
+            a Steam Controller was switched on (or was on already), or the last one went off
 
 It only listens: Steam still gets every button. Started (and restarted) by quickshell. Needs
-read access to the controller's hidraw device, which Steam's udev rules give.
+read access to the controllers' hidraw devices, which Steam's udev rules give.
 """
 import ctypes
 import glob
@@ -29,32 +32,66 @@ import subprocess
 import sys
 import time
 
-DECK_CONTROLLER = "000028DE:00001205"
-VENDOR_USAGE = b"\x06\xff\xff"      # report descriptor of the interface with the real reports
-STATE_REPORT = b"\x01\x00\x09"
-BUTTONS = {"quick": (14, 0x04), "l1": (8, 0x08), "r1": (8, 0x04)}   # name: byte, bit
-STEAM_BUTTON = 0x20 << 8            # in bytes 8 to 15, which hold every button, pad and stick touch
-LEFT_STICK_Y = 50                   # signed 16 bits, up is positive
+VENDOR_USAGE = b"\x06\xff\xff"      # report descriptor of the Deck's interface with the real reports
+
+
+class Deck:
+    """The Deck's own controls."""
+    IDS = ("000028DE:00001205",)
+    BUTTONS = slice(8, 16)          # bytes with every button, pad and stick touch
+    QUICK, STEAM = 0x04 << 48, 0x20 << 8
+    L1, R1 = 0x08, 0x04
+    IGNORE = 0
+    LEFT_STICK_Y = 50               # signed 16 bits, up is positive
+
+    @staticmethod
+    def is_state(report):
+        return report[:3] == b"\x01\x00\x09"
+
+
+class SteamController:
+    """The 2026 Steam Controller (SDL calls it Triton: SDL_hidapi_steam_triton.c has the layout)."""
+    # by USB, by Bluetooth, and its two receivers. The Puck has a device for each controller it
+    # can connect, which stay silent until one does
+    IDS = ("000028DE:00001302", "000028DE:00001303", "000028DE:00001304", "000028DE:00001305")
+    BUTTONS = slice(2, 6)
+    QUICK, STEAM = 0x10, 0x10000
+    L1, R1 = 0x80000, 0x200
+    IGNORE = 0x30000000             # hands on the grips come and go while a button is tapped
+    LEFT_STICK_Y = 12
+
+    @staticmethod
+    def is_state(report):
+        return report[0] in (0x42, 0x45, 0x47)      # normal, Bluetooth, with timestamps
+
+
 STICK_PUSHED = 16000                # about half way
 STICK_REPEAT = 0.2                  # seconds between brightness steps
 TAP_TIME = 0.5                      # seconds; a longer press isn't a tap
+SILENCE = 3                         # seconds without reports before a controller counts as off
+RESCAN = 5                          # seconds between looking for new controllers
 # Reports arrive 250 times a second and the kernel keeps the last 64 of them, so reading them in
 # batches misses nothing and lets the CPU sleep in between.
 INTERVAL = 0.05
 
 
-def find_device():
+def find_devices():
+    """The /dev path and kind of every controller's report device."""
+    found = {}
     for path in glob.glob("/sys/class/hidraw/*"):
         try:
             with open(path + "/device/uevent") as f:
-                if DECK_CONTROLLER not in f.read():
-                    continue
-            with open(path + "/device/report_descriptor", "rb") as f:
-                if f.read(3) == VENDOR_USAGE:
-                    return "/dev/" + os.path.basename(path)
+                uevent = f.read()
+            kind = next((k for k in (Deck, SteamController) if any(i in uevent for i in k.IDS)), None)
+            if kind is Deck:
+                with open(path + "/device/report_descriptor", "rb") as f:
+                    if f.read(3) != VENDOR_USAGE:
+                        continue
+            if kind:
+                found["/dev/" + os.path.basename(path)] = kind
         except OSError:
             pass
-    return None
+    return found
 
 
 def steam_has_focus():
@@ -72,71 +109,96 @@ def steam_has_focus():
         return False    # nothing focused
 
 
-def listen(fd):
-    held = None         # unknown until the first report, so a button held at startup doesn't count
-    last = None         # every button in the previous report
-    tap = None          # when the Steam button went down, while it can still become a tap
-    quick = False       # the quick access button is down and hasn't been used with the stick
-    next_step = 0       # when the stick may change the brightness again
-    while True:
-        select.select([fd], [], [])
-        time.sleep(INTERVAL)
+class Controller:
+    def __init__(self, fd, kind):
+        self.fd, self.kind = fd, kind
+        self.last = None        # every button in the previous report; unknown until the first, so
+                                # a button held at startup doesn't count
+        self.tap = None         # when the Steam button went down, while it can still become a tap
+        self.quick = False      # the quick access button is down and hasn't been used with the stick
+        self.next_step = 0      # when the stick may change the brightness again
+        self.seen = None        # when the last report came
+
+    def read(self):
+        """Handle every waiting report. OSError when the controller is gone."""
         while True:
             try:
-                report = os.read(fd, 64)
+                report = os.read(self.fd, 64)
             except BlockingIOError:
-                break
-            if len(report) < LEFT_STICK_Y + 2 or report[:3] != STATE_REPORT:
-                continue
-            now = {name for name, (byte, bit) in BUTTONS.items() if report[byte] & bit}
-            for name in now - held if held is not None else ():
-                if name == "quick":
-                    quick = True
-                else:
-                    print(name, flush=True)
-            held = now
+                return
+            if len(report) >= self.kind.LEFT_STICK_Y + 2 and self.kind.is_state(report):
+                self.handle(report)
 
-            if "quick" in now:
-                stick, = struct.unpack_from("<h", report, LEFT_STICK_Y)
-                if abs(stick) > STICK_PUSHED:
-                    quick = False
-                    if time.monotonic() >= next_step:
-                        print("brighter" if stick > 0 else "dimmer", flush=True)
-                        next_step = time.monotonic() + STICK_REPEAT
-            elif quick:
-                quick = False
-                if not steam_has_focus():
-                    print("quick", flush=True)
+    def handle(self, report):
+        kind = self.kind
+        self.seen = time.monotonic()
+        buttons = int.from_bytes(report[kind.BUTTONS], "little") & ~kind.IGNORE
+        pressed = buttons & ~self.last if self.last is not None else 0
+        self.last = buttons
+        if pressed & kind.L1:
+            print("l1", flush=True)
+        if pressed & kind.R1:
+            print("r1", flush=True)
 
-            buttons = int.from_bytes(report[8:16], "little")
-            pressed = buttons & ~last if last is not None else 0
-            last = buttons
-            if pressed == STEAM_BUTTON:     # a thumb already resting on a pad doesn't matter
-                tap = time.monotonic()
-            elif pressed:
-                tap = None
-            elif tap is not None and not buttons & STEAM_BUTTON:
-                if time.monotonic() - tap < TAP_TIME and not steam_has_focus():
-                    print("steam", flush=True)
-                tap = None
+        if pressed & kind.QUICK:
+            self.quick = True
+        if buttons & kind.QUICK:
+            stick, = struct.unpack_from("<h", report, kind.LEFT_STICK_Y)
+            if abs(stick) > STICK_PUSHED:
+                self.quick = False
+                if time.monotonic() >= self.next_step:
+                    print("brighter" if stick > 0 else "dimmer", flush=True)
+                    self.next_step = time.monotonic() + STICK_REPEAT
+        elif self.quick:
+            self.quick = False
+            if not steam_has_focus():
+                print("quick", flush=True)
+
+        if pressed == kind.STEAM:       # a thumb already resting on a pad doesn't matter
+            self.tap = time.monotonic()
+        elif pressed:
+            self.tap = None
+        elif self.tap is not None and not buttons & kind.STEAM:
+            if time.monotonic() - self.tap < TAP_TIME and not steam_has_focus():
+                print("steam", flush=True)
+            self.tap = None
 
 
 def main():
     ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG: stop with quickshell
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    open_now = {}       # /dev path: Controller
+    next_scan = 0
+    connected = False
     while True:
-        device = find_device()
-        if device:
-            try:
-                fd = os.open(device, os.O_RDONLY | os.O_NONBLOCK)
-                print("deckbuttons: listening on", device, file=sys.stderr, flush=True)
+        if time.monotonic() >= next_scan:
+            for device, kind in find_devices().items():
+                if device in open_now:
+                    continue
                 try:
-                    listen(fd)
-                finally:
-                    os.close(fd)
-            except OSError as e:    # the controller reconnects after sleep
+                    open_now[device] = Controller(os.open(device, os.O_RDONLY | os.O_NONBLOCK), kind)
+                    print("deckbuttons: listening on", device, file=sys.stderr, flush=True)
+                except OSError as e:
+                    print("deckbuttons:", e, file=sys.stderr, flush=True)
+            next_scan = time.monotonic() + RESCAN
+        ready = select.select([c.fd for c in open_now.values()], [], [], RESCAN)[0]
+        time.sleep(INTERVAL)
+        for device, controller in list(open_now.items()):
+            if controller.fd not in ready:
+                continue
+            try:
+                controller.read()
+            except OSError as e:    # unplugged, or reconnecting after sleep
                 print("deckbuttons:", e, file=sys.stderr, flush=True)
-        time.sleep(5)
+                os.close(controller.fd)
+                del open_now[device]
+        # a controller that is on reports all the time, also when it isn't touched
+        now = any(c.kind is SteamController and c.seen is not None and time.monotonic() - c.seen < SILENCE
+                  for c in open_now.values())
+        if now != connected:
+            connected = now
+            print("connected" if now else "disconnected", flush=True)
 
 
-main()
+if __name__ == "__main__":
+    main()
