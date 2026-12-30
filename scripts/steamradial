@@ -4,7 +4,7 @@
 Steam only draws radial menus inside a game's overlay or Big Picture. With the desktop
 layout it tracks the menu (selections work) but has no window to show it in. This reads the
 menu state from Steam's own UI over its local debugging port (127.0.0.1:8080, which Decky
-Loader or the steam-input module turns on) and prints one JSON object per line:
+Loader or -cef-enable-debugging turns on) and prints one JSON object per line:
 
   {"active": true, "item": 3, "x": 0.4, "y": 0.9, "menu": {...}}   "menu" only when it opens
   {"active": false}
@@ -17,8 +17,8 @@ OnScreenKeyboard.qml).
 Waits quietly while Steam isn't running or its debugging port is off.
 """
 import ctypes
+import glob
 import json
-import os
 import signal
 import sys
 import time
@@ -28,9 +28,6 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 PORT = 8080
-# Steam only opens the port when this file exists. Without it
-# whatever answers there is another program.
-PORT_ON = os.path.expanduser("~/.steam/steam/.cef-enable-remote-debugging")
 DESKTOP_APPID = 413080  # Steam's id for the desktop layout; games draw their own menus
 
 # One function from each loaded module: their scopes lead to the menu class, which isn't exported
@@ -134,6 +131,19 @@ FOCUS_OFF_JS = FOCUS_JS % ("false", "kOsGAA==")
 FOCUS_ON_JS = FOCUS_JS % ("true", "kOsGAQ==")
 
 
+def port_is_steams():
+    """Whether Steam's UI runs with the port open. If not, whatever answers there is another program."""
+    for path in glob.glob("/proc/[0-9]*/cmdline"):
+        try:
+            with open(path, "rb") as f:
+                line = f.read()
+        except OSError:
+            continue
+        if b"steamwebhelper" in line and b"--remote-debugging-port=%d" % PORT in line:
+            return True
+    return False
+
+
 def emit(line):
     print(line, flush=True)
 
@@ -231,8 +241,8 @@ def main():
     ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG: stop with quickshell
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     while True:
-        if not os.path.exists(PORT_ON):
-            time.sleep(30)
+        if not port_is_steams():
+            time.sleep(5)
             continue
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=3) as r:
