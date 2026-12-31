@@ -1,5 +1,5 @@
 // The bar of one screen: start button, workspaces and the playing song | date and clock | tray,
-// notifications, memory, battery and quick access. Cells are as high as the bar; one that stands
+// notifications, memory, controller battery, battery and quick access. Cells are as high as the bar; one that stands
 // for a level (song position, memory, battery) fills up with it.
 import QtQuick
 import QtQuick.Effects
@@ -73,6 +73,16 @@ PanelWindow {
                 Label { anchors.verticalCenter: parent.verticalCenter; text: cell.text; color: parent.parent.ink; font.features: ({ tnum: 1 }) }
             }
         }
+    }
+
+    component ControllerCell: LevelCell {
+        property int percent
+        property bool charging
+        width: 76
+        icon: charging ? "󰨢" : "󰊗"
+        text: percent + "%"
+        value: percent / 100
+        fillColor: !charging && percent <= 20 ? bar.theme.red : bar.theme.accent
     }
 
     // ---- Left ----
@@ -265,6 +275,27 @@ PanelWindow {
             text: (bar.theme.memUsed / 1048576).toFixed(1) + " of " + installed + " GB"
             value: bar.theme.memTotal > 0 ? bar.theme.memUsed / bar.theme.memTotal : 0
             fillColor: value >= 0.9 ? bar.theme.red : bar.theme.accent
+        }
+
+        // The Steam Controller, whose battery only deckbuttons can read, and other wireless
+        // controllers (PlayStation, Xbox, ...), which the kernel or Bluetooth reports to UPower
+        ControllerCell {
+            visible: bar.settings.get("barController") && bar.theme.controllerBattery >= 0
+            percent: bar.theme.controllerBattery
+            charging: bar.theme.controllerCharging
+        }
+        Repeater {
+            model: bar.settings.get("barController") ? UPower.devices : null
+            ControllerCell {
+                required property UPowerDevice modelData
+                visible: modelData.type === UPowerDeviceType.GamingInput && modelData.isPresent
+                         // not twice, should the kernel learn to read the Steam Controller
+                         && !(bar.theme.controllerBattery >= 0 && modelData.model.includes("Steam"))
+                percent: Math.round(modelData.percentage * 100)
+                charging: modelData.state === UPowerDeviceState.Charging
+                          || modelData.state === UPowerDeviceState.PendingCharge
+                          || modelData.state === UPowerDeviceState.FullyCharged
+            }
         }
 
         LevelCell {

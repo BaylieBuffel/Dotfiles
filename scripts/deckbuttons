@@ -17,6 +17,9 @@ Steam Controller by USB, Bluetooth or its Puck). Prints one line per press:
   l1, r1    the bumpers (they switch tabs in the menu)
   connected, disconnected
             a Steam Controller was switched on (or was on already), or the last one went off
+  battery N, battery N charging
+            the Steam Controller's battery in percent, when it changes (the emptiest, with several
+            on). Comes a while after "connected", once the controller reports it
 
 It only listens: Steam still gets every button. Started (and restarted) by quickshell. Needs
 read access to the controllers' hidraw devices, which Steam's udev rules give.
@@ -43,6 +46,7 @@ class Deck:
     L1, R1 = 0x08, 0x04
     IGNORE = 0
     LEFT_STICK_Y = 50               # signed 16 bits, up is positive
+    BATTERY = None                  # the kernel has this one (UPower)
 
     @staticmethod
     def is_state(report):
@@ -59,6 +63,8 @@ class SteamController:
     L1, R1 = 0x80000, 0x200
     IGNORE = 0x30000000             # hands on the grips come and go while a button is tapped
     LEFT_STICK_Y = 12
+    BATTERY = 0x43                  # report with the charge state and the level in percent
+    CHARGING = (2, 4)               # charging, and full on the charger
 
     @staticmethod
     def is_state(report):
@@ -118,6 +124,7 @@ class Controller:
         self.quick = False      # the quick access button is down and hasn't been used with the stick
         self.next_step = 0      # when the stick may change the brightness again
         self.seen = None        # when the last report came
+        self.battery = None     # percent and whether it charges, once reported
 
     def read(self):
         """Handle every waiting report. OSError when the controller is gone."""
@@ -126,7 +133,9 @@ class Controller:
                 report = os.read(self.fd, 64)
             except BlockingIOError:
                 return
-            if len(report) >= self.kind.LEFT_STICK_Y + 2 and self.kind.is_state(report):
+            if len(report) >= 3 and report[0] == self.kind.BATTERY:
+                self.battery = min(report[2], 100), report[1] in self.kind.CHARGING
+            elif len(report) >= self.kind.LEFT_STICK_Y + 2 and self.kind.is_state(report):
                 self.handle(report)
 
     def handle(self, report):
@@ -170,6 +179,7 @@ def main():
     open_now = {}       # /dev path: Controller
     next_scan = 0
     connected = False
+    battery = None
     while True:
         if time.monotonic() >= next_scan:
             for device, kind in find_devices().items():
@@ -193,11 +203,17 @@ def main():
                 os.close(controller.fd)
                 del open_now[device]
         # a controller that is on reports all the time, also when it isn't touched
-        now = any(c.kind is SteamController and c.seen is not None and time.monotonic() - c.seen < SILENCE
-                  for c in open_now.values())
+        on = [c for c in open_now.values() if c.kind is SteamController
+              and c.seen is not None and time.monotonic() - c.seen < SILENCE]
+        now = bool(on)
         if now != connected:
             connected = now
             print("connected" if now else "disconnected", flush=True)
+        level = min((c.battery for c in on if c.battery), default=None)
+        if level != battery:
+            battery = level
+            if level:
+                print("battery", level[0], *["charging"] * level[1], flush=True)
 
 
 if __name__ == "__main__":
