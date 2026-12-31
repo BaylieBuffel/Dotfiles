@@ -785,9 +785,12 @@ ShellRoot {
 
     // ---- Steam Deck and Steam Controller buttons ----
     // deckbuttons (Dotfiles/scripts) reports their "..." and Steam buttons, the bumpers,
-    // and the left stick while "..." is held (brightness)
+    // the left stick while "..." is held (brightness), and the Steam Controller's battery
     signal panelStep(int by)
     property bool controllerOn: false      // a Steam Controller is connected
+    property int controllerBattery: -1     // its battery in percent, -1 = not known
+    property bool controllerCharging: false
+    onControllerOnChanged: if (!controllerOn) controllerBattery = -1
     readonly property bool buttonHints: onDeck || controllerOn
     Process {
         id: deckButtons
@@ -803,6 +806,10 @@ ShellRoot {
                 else if (line === "r1") root.panelStep(1)
                 else if (line === "connected") root.controllerOn = true
                 else if (line === "disconnected") root.controllerOn = false
+                else if (line.startsWith("battery ")) {
+                    root.controllerCharging = line.endsWith(" charging")
+                    root.controllerBattery = parseInt(line.slice(8))
+                }
             }
         }
         stderr: SplitParser { onRead: line => console.log(line) }
