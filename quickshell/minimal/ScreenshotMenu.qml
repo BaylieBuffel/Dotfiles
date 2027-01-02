@@ -1,5 +1,5 @@
 // Screenshot chooser, for the mouse or when there is no Print key (the Deck itself).
-// Opened with SUPER+SHIFT+S or `qs -c minimal ipc call screenshot toggle`.
+// Opened with SUPER+Print or `qs -c minimal ipc call screenshot toggle`.
 // scripts/screenshot takes the picture, saves and copies it, and sends the notification.
 //   R / W / S   region, window, whole screen        D   3 second delay
 import QtQuick

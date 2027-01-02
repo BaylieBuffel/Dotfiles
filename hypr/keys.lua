@@ -73,7 +73,8 @@ local screenshot = home .. "/.local/bin/screenshot "
 bind("Print", "Screenshot region", hl.dsp.exec_cmd(screenshot .. "region"))
 bind("SHIFT + Print", "Screenshot screen", hl.dsp.exec_cmd(screenshot .. "screen"))
 bind("ALT + Print", "Screenshot window", hl.dsp.exec_cmd(screenshot .. "window"))
-bind(mod .. " + SHIFT + S", "Screenshot menu", hl.dsp.exec_cmd("qs -c minimal ipc call screenshot toggle"))
+bind(mod .. " + SHIFT + S", "Screenshot region (alternate)", hl.dsp.exec_cmd(screenshot .. "region"))
+bind(mod .. " + Print", "Screenshot menu", hl.dsp.exec_cmd("qs -c minimal ipc call screenshot toggle"))
 
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
 	bind(mod .. " + " .. dir, "Focus " .. dir, hl.dsp.focus({ direction = dir }))
