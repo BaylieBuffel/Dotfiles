@@ -817,7 +817,7 @@ ShellRoot {
     }
     Timer { id: deckButtonsRestart; interval: 5000; onTriggered: deckButtons.running = true }
 
-    // `qs -c minimal ipc call screenshot toggle` (SUPER+SHIFT+S)
+    // `qs -c minimal ipc call screenshot toggle` (SUPER+ALT+S)
     IpcHandler {
         target: "screenshot"
         function toggle(): void { root.togglePopup("screenshot", root.focusedScreen()) }
